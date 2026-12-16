@@ -1,0 +1,60 @@
+package telemetry_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	telemetry "github.com/keboola/go-opentelemetry"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+)
+
+// Init has no Output comment on purpose: it is compiled, but not run, because it would connect to a collector.
+func ExampleInit() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	tel, err := telemetry.Init(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	// Shutdown ignores the cancellation of ctx, so the last spans are still sent after SIGTERM.
+	defer func() { _ = tel.Shutdown(ctx) }()
+
+	tracer := otel.Tracer("my-service")
+	_, span := tracer.Start(ctx, "startup")
+	span.End()
+}
+
+func ExampleEnd() {
+	exporter := tracetest.NewInMemoryExporter()
+	tracer := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("my-service")
+
+	load := func(ctx context.Context) (err error) {
+		_, span := tracer.Start(ctx, "load")
+		defer telemetry.End(span, &err)
+
+		return errors.New("boom")
+	}
+	_ = load(context.Background())
+
+	status := exporter.GetSpans()[0].Status
+	fmt.Println(status.Code, status.Description)
+	// Output: Error boom
+}
+
+func ExampleTraceIDs() {
+	tracer := sdktrace.NewTracerProvider().Tracer("my-service")
+	ctx, span := tracer.Start(context.Background(), "request")
+	defer span.End()
+
+	traceID, spanID := telemetry.TraceIDs(ctx)
+	fmt.Println(len(traceID), len(spanID))
+	// Output: 32 16
+}
