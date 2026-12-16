@@ -58,3 +58,22 @@ func ExampleTraceIDs() {
 	fmt.Println(len(traceID), len(spanID))
 	// Output: 32 16
 }
+
+// MeterProvider has no Output comment on purpose: it is compiled, but not run, because Init would connect to a
+// collector.
+func ExampleTelemetry_MeterProvider() {
+	ctx := context.Background()
+	tel, err := telemetry.Init(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	defer func() { _ = tel.Shutdown(ctx) }()
+
+	counter, err := tel.MeterProvider().Meter("my-service").Int64Counter("jobs.done")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	counter.Add(ctx, 1)
+}
