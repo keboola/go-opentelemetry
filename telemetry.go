@@ -156,7 +156,7 @@ func (t *Telemetry) MeterProvider() metric.MeterProvider {
 }
 
 // Shutdown flushes and stops the exporters. It ignores the cancellation of ctx, and it is bounded to five seconds
-// when ctx has no deadline.
+// when ctx has no deadline, or its deadline has already passed.
 func (t *Telemetry) Shutdown(ctx context.Context) error {
 	ctx, cancel := shutdownContext(ctx)
 	defer cancel()
@@ -166,7 +166,7 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 
 func shutdownContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	detached := context.WithoutCancel(ctx)
-	if deadline, ok := ctx.Deadline(); ok {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) > 0 {
 		return context.WithDeadlineCause(detached, deadline, errShutdownTimeout)
 	}
 	return context.WithTimeoutCause(detached, shutdownTimeout, errShutdownTimeout)

@@ -129,6 +129,35 @@ func TestInit_TraceContextIsLastWhateverTheEnvOrder(t *testing.T) {
 	assert.Equal(t, tracestateHeader, sc.TraceState().String())
 }
 
+func TestInit_PropagatorsInjectNothingWithoutValidSpan(t *testing.T) {
+	for _, names := range []string{"", "b3", "b3multi", "tracecontext,b3multi"} {
+		t.Run("OTEL_PROPAGATORS="+names, func(t *testing.T) {
+			t.Setenv("OTEL_PROPAGATORS", names)
+			initRecording(t)
+
+			headers := propagation.HeaderCarrier{}
+			otel.GetTextMapPropagator().Inject(t.Context(), headers)
+
+			assert.Empty(t, headers)
+		})
+	}
+}
+
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestInit_B3InjectsAnUnsampledValidSpan(t *testing.T) {
+	initRecording(t)
+	ctx := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1},
+		SpanID:  trace.SpanID{2},
+	}))
+
+	headers := propagation.HeaderCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, headers)
+
+	assert.Equal(t, "0", headers.Get("X-B3-Sampled"))
+	assert.NotEmpty(t, headers.Get("X-B3-TraceId"))
+}
+
 func TestInit_PropagatorsFromEnv(t *testing.T) {
 	t.Setenv("OTEL_PROPAGATORS", "tracecontext")
 	tel, _ := initRecording(t)
@@ -292,6 +321,22 @@ func TestInit_ExportsOverOTLPHTTP_ShutdownFlushes(t *testing.T) {
 	require.NoError(t, tel.Shutdown(t.Context()))
 
 	assert.Equal(t, 1, receiver.count("/v1/traces"))
+}
+
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestInit_ShutdownFlushesWhenTheDeadlineOfTheCallerHasPassed(t *testing.T) {
+	receiver := otlpReceiver(t, http.StatusOK)
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	expired, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(-time.Second), errors.New("test"))
+	defer cancel()
+	require.NoError(t, tel.Shutdown(expired))
+
+	assert.Equal(t, 1, receiver.count("/v1/traces"))
+	assert.Equal(t, 1, receiver.count("/v1/metrics"))
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.

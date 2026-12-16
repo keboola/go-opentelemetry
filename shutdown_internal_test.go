@@ -36,6 +36,21 @@ func TestShutdownContext_KeepsDeadlineOfCaller(t *testing.T) {
 	assert.Equal(t, callerDeadline, deadline)
 }
 
+func TestShutdownContext_DeadlineInThePast_IsBoundedTo5Seconds(t *testing.T) {
+	t.Parallel()
+
+	parent, cancelParent := context.WithDeadlineCause(t.Context(), time.Now().Add(-time.Second), errors.New("test"))
+	defer cancelParent()
+
+	ctx, cancel := shutdownContext(parent)
+	defer cancel()
+
+	require.NoError(t, ctx.Err())
+	deadline, ok := ctx.Deadline()
+	require.True(t, ok)
+	assert.WithinDuration(t, time.Now().Add(5*time.Second), deadline, time.Second)
+}
+
 func TestShutdownContext_IgnoresCancellationOfCaller(t *testing.T) {
 	t.Parallel()
 

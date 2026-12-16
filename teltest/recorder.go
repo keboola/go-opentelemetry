@@ -26,6 +26,11 @@ type Recorder struct {
 func NewRecorder(tb testing.TB) (*telemetry.Telemetry, *Recorder) {
 	tb.Helper()
 
+	// Init reads these variables, so the env of the test process must not change what a test sees.
+	for _, name := range []string{"OTEL_SDK_DISABLED", "OTEL_TRACES_SAMPLER", "OTEL_PROPAGATORS", "OTEL_METRICS_EXPORTER"} {
+		tb.Setenv(name, "")
+	}
+
 	tracerProvider := otel.GetTracerProvider()
 	meterProvider := otel.GetMeterProvider()
 	propagator := otel.GetTextMapPropagator()
