@@ -6,36 +6,44 @@ import (
 
 	telemetry "github.com/keboola/go-opentelemetry"
 	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // Recorder holds the spans that were ended.
 type Recorder struct {
+	tb       testing.TB
 	exporter *tracetest.InMemoryExporter
+	reader   *sdkmetric.ManualReader
 }
 
-// NewRecorder calls Init with an in-memory exporter. The global tracer provider and propagator are restored, and
+// NewRecorder calls Init with an in-memory span exporter and an in-memory metric reader. The global providers and
+// propagator are restored, and
 // the telemetry is shut down, when the test ends. Because Init sets the globals, tests that use it must not run in
 // parallel.
 func NewRecorder(tb testing.TB) (*telemetry.Telemetry, *Recorder) {
 	tb.Helper()
 
 	tracerProvider := otel.GetTracerProvider()
+	meterProvider := otel.GetMeterProvider()
 	propagator := otel.GetTextMapPropagator()
 
 	exporter := tracetest.NewInMemoryExporter()
-	tel, err := telemetry.Init(tb.Context(), telemetry.WithExporter(exporter))
+	reader := sdkmetric.NewManualReader()
+	tel, err := telemetry.Init(tb.Context(), telemetry.WithExporter(exporter), telemetry.WithMetricReader(reader))
 	if err != nil {
 		tb.Fatalf("telemetry init: %v", err)
 	}
 	tb.Cleanup(func() {
 		_ = tel.Shutdown(tb.Context())
 		otel.SetTracerProvider(tracerProvider)
+		otel.SetMeterProvider(meterProvider)
 		otel.SetTextMapPropagator(propagator)
 	})
 
-	return tel, &Recorder{exporter: exporter}
+	return tel, &Recorder{tb: tb, exporter: exporter, reader: reader}
 }
 
 // Spans returns the ended spans in the order they ended.
@@ -55,4 +63,33 @@ func (r *Recorder) ByName(name string) []sdktrace.ReadOnlySpan {
 		}
 	}
 	return spans
+}
+
+// Metrics collects the metrics now and returns them, for example the Go runtime metrics and the metrics of the
+// service.
+func (r *Recorder) Metrics() []metricdata.Metrics {
+	r.tb.Helper()
+
+	var rm metricdata.ResourceMetrics
+	if err := r.reader.Collect(r.tb.Context(), &rm); err != nil {
+		r.tb.Fatalf("collect metrics: %v", err)
+	}
+
+	var metrics []metricdata.Metrics
+	for _, scope := range rm.ScopeMetrics {
+		metrics = append(metrics, scope.Metrics...)
+	}
+	return metrics
+}
+
+// Metric collects the metrics now and returns the one with the given name.
+func (r *Recorder) Metric(name string) (metricdata.Metrics, bool) {
+	r.tb.Helper()
+
+	for _, m := range r.Metrics() {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return metricdata.Metrics{}, false
 }

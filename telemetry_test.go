@@ -3,8 +3,10 @@ package telemetry_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,8 +31,9 @@ const (
 func initRecording(t *testing.T) (*telemetry.Telemetry, *tracetest.InMemoryExporter) {
 	t.Helper()
 
-	// Run without the real endpoint of a developer machine.
+	// Run without the real endpoint of a developer machine, and without metrics.
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 
 	exporter := tracetest.NewInMemoryExporter()
 	tel, err := telemetry.Init(t.Context(), telemetry.WithExporter(exporter))
@@ -141,6 +144,7 @@ func TestInit_PropagatorsFromEnv(t *testing.T) {
 }
 
 func TestInit_UnknownPropagatorIsAnError(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 	t.Setenv("OTEL_PROPAGATORS", "tracecontext,baggage")
 
 	_, err := telemetry.Init(t.Context(), telemetry.WithExporter(tracetest.NewInMemoryExporter()))
@@ -195,6 +199,7 @@ func TestInit_ResourceFromEnv(t *testing.T) {
 
 func TestInit_SDKDisabled_NoSpansButPropagatorIsSet(t *testing.T) {
 	t.Setenv("OTEL_SDK_DISABLED", "true")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 	exporter := tracetest.NewInMemoryExporter()
 	tel, err := telemetry.Init(t.Context(), telemetry.WithExporter(exporter))
 	require.NoError(t, err)
@@ -221,6 +226,7 @@ func (p *recordingProcessor) ForceFlush(context.Context) error                { 
 
 func TestInit_WithSpanProcessor(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 	processor := &recordingProcessor{}
 	tel, err := telemetry.Init(
 		t.Context(),
@@ -236,26 +242,48 @@ func TestInit_WithSpanProcessor(t *testing.T) {
 	assert.Equal(t, int32(1), processor.started.Load())
 }
 
-// otlpReceiver is a collector stand-in: it counts the trace exports it gets and answers with status.
-func otlpReceiver(t *testing.T, status int) *atomic.Int32 {
+// receiver is a collector stand-in: it counts the exports it gets per path and answers with a fixed status.
+type receiver struct {
+	mu       sync.Mutex
+	requests map[string]int
+	bodies   map[string]string
+}
+
+func (r *receiver) count(path string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.requests[path]
+}
+
+func (r *receiver) body(path string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.bodies[path]
+}
+
+func otlpReceiver(t *testing.T, status int) *receiver {
 	t.Helper()
 
-	requests := &atomic.Int32{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/traces" {
-			requests.Add(1)
-		}
+	r := &receiver{requests: map[string]int{}, bodies: map[string]string{}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, _ := io.ReadAll(req.Body)
+		r.mu.Lock()
+		r.requests[req.URL.Path]++
+		r.bodies[req.URL.Path] += string(body)
+		r.mu.Unlock()
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(server.Close)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
 
-	return requests
+	return r
 }
 
-//nolint:paralleltest // Init sets the global tracer provider and propagator.
+//nolint:paralleltest // Init sets the global tracer and meter providers.
 func TestInit_ExportsOverOTLPHTTP_ShutdownFlushes(t *testing.T) {
-	requests := otlpReceiver(t, http.StatusOK)
+	receiver := otlpReceiver(t, http.StatusOK)
 	tel, err := telemetry.Init(t.Context())
 	require.NoError(t, err)
 
@@ -263,12 +291,12 @@ func TestInit_ExportsOverOTLPHTTP_ShutdownFlushes(t *testing.T) {
 	span.End()
 	require.NoError(t, tel.Shutdown(t.Context()))
 
-	assert.Equal(t, int32(1), requests.Load())
+	assert.Equal(t, 1, receiver.count("/v1/traces"))
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
 func TestInit_ShutdownFlushesWithCancelledContext(t *testing.T) {
-	requests := otlpReceiver(t, http.StatusOK)
+	receiver := otlpReceiver(t, http.StatusOK)
 	tel, err := telemetry.Init(t.Context())
 	require.NoError(t, err)
 
@@ -278,12 +306,12 @@ func TestInit_ShutdownFlushesWithCancelledContext(t *testing.T) {
 	cancel(errors.New("test"))
 	require.NoError(t, tel.Shutdown(cancelled))
 
-	assert.Equal(t, int32(1), requests.Load())
+	assert.Equal(t, 1, receiver.count("/v1/traces"))
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
 func TestInit_ExportIsNotRetried(t *testing.T) {
-	requests := otlpReceiver(t, http.StatusServiceUnavailable)
+	receiver := otlpReceiver(t, http.StatusServiceUnavailable)
 	tel, err := telemetry.Init(t.Context())
 	require.NoError(t, err)
 
@@ -292,6 +320,6 @@ func TestInit_ExportIsNotRetried(t *testing.T) {
 	start := time.Now()
 	_ = tel.Shutdown(t.Context())
 
-	assert.Equal(t, int32(1), requests.Load())
+	assert.Equal(t, 1, receiver.count("/v1/traces"))
 	assert.Less(t, time.Since(start), 3*time.Second, "a retry would wait until the shutdown bound")
 }

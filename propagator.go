@@ -28,7 +28,7 @@ func newPropagator(names string) (propagation.TextMapPropagator, error) {
 			propagators = append(propagators, b3.New(b3.WithInjectEncoding(b3.B3SingleHeader)))
 		case "b3multi":
 			propagators = append(propagators, b3.New(b3.WithInjectEncoding(b3.B3MultipleHeader)))
-		case "none":
+		case valueNone:
 		default:
 			return nil, errors.New("unsupported OTEL_PROPAGATORS value " + strconv.Quote(strings.TrimSpace(name)))
 		}

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
@@ -49,4 +50,47 @@ func TestNewRecorder_RestoresGlobalsOnCleanup(t *testing.T) {
 
 	assert.Equal(t, tracerBefore, otel.GetTracerProvider())
 	assert.Equal(t, propagatorBefore, otel.GetTextMapPropagator())
+}
+
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestNewRecorder_Metrics_HasRuntimeMetrics(t *testing.T) {
+	_, recorder := teltest.NewRecorder(t)
+
+	names := map[string]bool{}
+	for _, m := range recorder.Metrics() {
+		names[m.Name] = true
+	}
+
+	assert.True(t, names["go.goroutine.count"])
+	assert.False(t, names["go.schedule.duration"])
+}
+
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestNewRecorder_Metrics_SeesApplicationMetrics(t *testing.T) {
+	tel, recorder := teltest.NewRecorder(t)
+
+	counter, err := tel.MeterProvider().Meter("test").Int64Counter("app.requests")
+	require.NoError(t, err)
+	counter.Add(t.Context(), 2)
+
+	metric, ok := recorder.Metric("app.requests")
+	require.True(t, ok)
+	sum, ok := metric.Data.(metricdata.Sum[int64])
+	require.True(t, ok)
+	require.Len(t, sum.DataPoints, 1)
+	assert.Equal(t, int64(2), sum.DataPoints[0].Value)
+	_, found := recorder.Metric("app.unknown")
+	assert.False(t, found)
+}
+
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestNewRecorder_RestoresGlobalMeterProviderOnCleanup(t *testing.T) {
+	before := otel.GetMeterProvider()
+
+	t.Run("recorder", func(t *testing.T) {
+		teltest.NewRecorder(t)
+		assert.NotEqual(t, before, otel.GetMeterProvider())
+	})
+
+	assert.Equal(t, before, otel.GetMeterProvider())
 }

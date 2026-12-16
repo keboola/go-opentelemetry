@@ -1,4 +1,4 @@
-// Package telemetry sets up OpenTelemetry tracing for Keboola Go services.
+// Package telemetry sets up OpenTelemetry tracing and metrics for Keboola Go services.
 package telemetry
 
 import (
@@ -10,28 +10,38 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 )
 
-const shutdownTimeout = 5 * time.Second
+const (
+	shutdownTimeout = 5 * time.Second
+	// valueNone is the value of the OTEL_* variables that switches a signal or a propagator off.
+	valueNone = "none"
+)
 
 var errShutdownTimeout = errors.New("telemetry shutdown timed out")
 
-// Telemetry owns the tracer provider built by Init.
+// Telemetry owns the tracer provider and the meter provider built by Init.
 type Telemetry struct {
-	tracerProvider trace.TracerProvider
-	shutdown       func(ctx context.Context) error
+	tracerProvider  trace.TracerProvider
+	meterProvider   metric.MeterProvider
+	shutdownTraces  func(ctx context.Context) error
+	shutdownMetrics func(ctx context.Context) error
 }
 
 // Option changes how Init builds the SDK.
 type Option func(*config)
 
 type config struct {
-	exporter   sdktrace.SpanExporter
-	processors []sdktrace.SpanProcessor
+	exporter     sdktrace.SpanExporter
+	processors   []sdktrace.SpanProcessor
+	metricReader sdkmetric.Reader
 }
 
 // WithExporter replaces the OTLP exporter. Spans are exported synchronously when they end.
@@ -44,8 +54,14 @@ func WithSpanProcessor(processor sdktrace.SpanProcessor) Option {
 	return func(c *config) { c.processors = append(c.processors, processor) }
 }
 
-// Init builds the tracer provider from the OTEL_* environment, with the package defaults, and sets the global
-// tracer provider and propagator. With OTEL_SDK_DISABLED=true no span is made, but the propagator is still set.
+// WithMetricReader replaces the OTLP metrics exporter and its periodic reader.
+func WithMetricReader(reader sdkmetric.Reader) Option {
+	return func(c *config) { c.metricReader = reader }
+}
+
+// Init builds the tracer provider and the meter provider from the OTEL_* environment, with the package defaults,
+// and sets the global tracer provider, meter provider and propagator. The meter provider also collects the Go
+// runtime metrics. With OTEL_SDK_DISABLED=true no span or metric is made, but the propagator is still set.
 func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 	var cfg config
 	for _, opt := range opts {
@@ -59,9 +75,7 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 	otel.SetTextMapPropagator(propagator)
 
 	if strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true") {
-		provider := noop.NewTracerProvider()
-		otel.SetTracerProvider(provider)
-		return &Telemetry{tracerProvider: provider, shutdown: func(context.Context) error { return nil }}, nil
+		return disabled(), nil
 	}
 
 	res, err := resource.Merge(resource.Default(), resource.Environment())
@@ -69,13 +83,52 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 		return nil, err
 	}
 
+	meterProvider, shutdownMetrics, err := newMeterProvider(ctx, cfg, res)
+	if err != nil {
+		return nil, err
+	}
+	tracerProvider, shutdownTraces, err := newTracerProvider(ctx, cfg, res)
+	if err != nil {
+		_ = shutdownMetrics(ctx)
+		return nil, err
+	}
+	otel.SetMeterProvider(meterProvider)
+	otel.SetTracerProvider(tracerProvider)
+
+	return &Telemetry{
+		tracerProvider:  tracerProvider,
+		meterProvider:   meterProvider,
+		shutdownTraces:  shutdownTraces,
+		shutdownMetrics: shutdownMetrics,
+	}, nil
+}
+
+func disabled() *Telemetry {
+	tracerProvider := tracenoop.NewTracerProvider()
+	meterProvider := metricnoop.NewMeterProvider()
+	otel.SetTracerProvider(tracerProvider)
+	otel.SetMeterProvider(meterProvider)
+
+	return &Telemetry{
+		tracerProvider:  tracerProvider,
+		meterProvider:   meterProvider,
+		shutdownTraces:  func(context.Context) error { return nil },
+		shutdownMetrics: func(context.Context) error { return nil },
+	}
+}
+
+func newTracerProvider(
+	ctx context.Context,
+	cfg config,
+	res *resource.Resource,
+) (trace.TracerProvider, func(context.Context) error, error) {
 	providerOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
 	if cfg.exporter == nil {
-		cfg.exporter, err = otlptracehttp.New(ctx, otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}))
+		exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		providerOpts = append(providerOpts, sdktrace.WithBatcher(cfg.exporter))
+		providerOpts = append(providerOpts, sdktrace.WithBatcher(exporter))
 	} else {
 		providerOpts = append(providerOpts, sdktrace.WithSyncer(cfg.exporter))
 	}
@@ -87,14 +140,19 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 	}
 
 	provider := sdktrace.NewTracerProvider(providerOpts...)
-	otel.SetTracerProvider(provider)
 
-	return &Telemetry{tracerProvider: provider, shutdown: provider.Shutdown}, nil
+	return provider, provider.Shutdown, nil
 }
 
 // TracerProvider returns the provider that Init set as the global one.
 func (t *Telemetry) TracerProvider() trace.TracerProvider {
 	return t.tracerProvider
+}
+
+// MeterProvider returns the provider that Init set as the global one. Its metrics are sent over OTLP together with
+// the Go runtime metrics.
+func (t *Telemetry) MeterProvider() metric.MeterProvider {
+	return t.meterProvider
 }
 
 // Shutdown flushes and stops the exporters. It ignores the cancellation of ctx, and it is bounded to five seconds
@@ -103,7 +161,7 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 	ctx, cancel := shutdownContext(ctx)
 	defer cancel()
 
-	return t.shutdown(ctx)
+	return errors.Join(t.shutdownTraces(ctx), t.shutdownMetrics(ctx))
 }
 
 func shutdownContext(ctx context.Context) (context.Context, context.CancelFunc) {
