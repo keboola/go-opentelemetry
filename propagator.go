@@ -1,0 +1,41 @@
+package telemetry
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+
+	"go.opentelemetry.io/contrib/propagators/b3"
+	"go.opentelemetry.io/otel/propagation"
+)
+
+const defaultPropagators = "b3multi,tracecontext"
+
+// newPropagator maps the names of OTEL_PROPAGATORS to propagators. TraceContext always goes last: the composite
+// propagator runs every Extract in order and the last valid one wins, and only TraceContext reads `tracestate`.
+func newPropagator(names string) (propagation.TextMapPropagator, error) {
+	if strings.TrimSpace(names) == "" {
+		names = defaultPropagators
+	}
+
+	var propagators []propagation.TextMapPropagator
+	traceContext := false
+	for name := range strings.SplitSeq(names, ",") {
+		switch strings.TrimSpace(name) {
+		case "tracecontext":
+			traceContext = true
+		case "b3":
+			propagators = append(propagators, b3.New(b3.WithInjectEncoding(b3.B3SingleHeader)))
+		case "b3multi":
+			propagators = append(propagators, b3.New(b3.WithInjectEncoding(b3.B3MultipleHeader)))
+		case "none":
+		default:
+			return nil, errors.New("unsupported OTEL_PROPAGATORS value " + strconv.Quote(strings.TrimSpace(name)))
+		}
+	}
+	if traceContext {
+		propagators = append(propagators, propagation.TraceContext{})
+	}
+
+	return propagation.NewCompositeTextMapPropagator(propagators...), nil
+}
