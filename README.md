@@ -35,17 +35,21 @@ defer func() { _ = tel.Shutdown(ctx) }()
 tracer := otel.Tracer("my-service")
 ```
 
-`Shutdown` flushes the queue. It is bounded to 5 seconds when `ctx` has no deadline.
+`Shutdown` flushes the queue. It is bounded to 5 seconds when `ctx` has no deadline, or when its deadline has already
+passed, for example after a job timed out.
 
 ### Environment
 
 The environment wins over every default.
 
+Values are matched in lowercase. `OTEL_TRACES_EXPORTER` and `OTEL_EXPORTER_OTLP_PROTOCOL` are not read: traces always go out over
+OTLP/HTTP with protobuf.
+
 | Variable | Default | Notes |
 |---|---|---|
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | | The resource. No process or host detector is used. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, ... | the SDK defaults | OTLP over HTTP with protobuf. Export retries are off. |
-| `OTEL_PROPAGATORS` | `b3multi,tracecontext` | Also `b3` and `none`. `tracecontext` is always applied last, so `tracestate` is kept. An unknown name, such as `baggage`, makes `Init` return an error. |
+| `OTEL_PROPAGATORS` | `b3multi,tracecontext` | Also `b3` and `none`. `tracecontext` is always applied last, so `tracestate` is kept. An unknown name, such as `baggage`, makes `Init` return an error. B3 headers are sent only for a valid span. |
 | `OTEL_TRACES_SAMPLER` | `always_on` | |
 | `OTEL_SDK_DISABLED` | `false` | With `true` no span is made, but the propagator is still set. |
 

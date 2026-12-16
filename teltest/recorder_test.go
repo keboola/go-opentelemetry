@@ -50,3 +50,16 @@ func TestNewRecorder_RestoresGlobalsOnCleanup(t *testing.T) {
 	assert.Equal(t, tracerBefore, otel.GetTracerProvider())
 	assert.Equal(t, propagatorBefore, otel.GetTextMapPropagator())
 }
+
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestNewRecorder_IgnoresTheEnvOfTheTestProcess(t *testing.T) {
+	t.Setenv("OTEL_SDK_DISABLED", "true")
+	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
+	t.Setenv("OTEL_PROPAGATORS", "baggage")
+
+	tel, recorder := teltest.NewRecorder(t)
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+
+	assert.Len(t, recorder.Spans(), 1)
+}
