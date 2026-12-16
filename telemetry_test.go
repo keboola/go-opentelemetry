@@ -174,7 +174,7 @@ func TestInit_SamplerFromEnvWins(t *testing.T) {
 }
 
 func TestInit_ResourceFromEnv(t *testing.T) {
-	t.Setenv("OTEL_SERVICE_NAME", "metastore")
+	t.Setenv("OTEL_SERVICE_NAME", "example-service")
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment.name=dev")
 	tel, exporter := initRecording(t)
 
@@ -187,7 +187,7 @@ func TestInit_ResourceFromEnv(t *testing.T) {
 	for _, kv := range spans[0].Resource().Attributes() {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
-	assert.Equal(t, "metastore", attrs["service.name"])
+	assert.Equal(t, "example-service", attrs["service.name"])
 	assert.Equal(t, "dev", attrs["deployment.environment.name"])
 	assert.NotContains(t, attrs, "process.command_args")
 	assert.NotContains(t, attrs, "host.name")
