@@ -12,10 +12,15 @@ import (
 const redactedValue = "[redacted]"
 
 var (
-	urlInText    = regexp.MustCompile(`(:\\?/\\?/)([^\s<>"` + "`" + `]*)`)
+	urlInText = regexp.MustCompile(`(:\\?/\\?/)([^\s<>"` + "`" + `]*)`)
+	// A URL inside quotes ends at the closing quote. Go prints the URL of a failed request this way, and a raw space
+	// in its query must not end it. The first form is the quoted text inside JSON, the second is the plain text.
+	quotedURL = regexp.MustCompile(
+		`(?s)\\"([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)(.*?)\\"|"([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)((?:[^"\\]|\\.)*)"`,
+	)
 	absoluteURL  = regexp.MustCompile(`(?s)^([A-Za-z][A-Za-z0-9+.-]*://)(.*)$`)
 	hostAndPort  = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9._%\x{80}-\x{10FFFF}-]*)(?::[0-9]+)?`)
-	closingMarks = regexp.MustCompile(`['")\]},.;:!]*$`)
+	closingMarks = regexp.MustCompile(`['")\]},.;:!\\]*$`)
 )
 
 const closingMarkChars = `'")]},.;:!`
@@ -49,16 +54,24 @@ func redactSpan(span sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
 		events[i] = event
 	}
 
-	return redactedSpan{ReadOnlySpan: span, attributes: attributes, status: status, events: events}
+	return redactedSpan{
+		ReadOnlySpan: span,
+		name:         redactInText(span.Name()),
+		attributes:   attributes,
+		status:       status,
+		events:       events,
+	}
 }
 
 type redactedSpan struct {
 	sdktrace.ReadOnlySpan
+	name       string
 	attributes []attribute.KeyValue
 	status     sdktrace.Status
 	events     []sdktrace.Event
 }
 
+func (s redactedSpan) Name() string                     { return s.name }
 func (s redactedSpan) Attributes() []attribute.KeyValue { return s.attributes }
 func (s redactedSpan) Status() sdktrace.Status          { return s.status }
 func (s redactedSpan) Events() []sdktrace.Event         { return s.events }
@@ -96,10 +109,28 @@ func redactInText(text string) string {
 		return text
 	}
 
+	text = quotedURL.ReplaceAllStringFunc(text, func(match string) string {
+		groups := quotedURL.FindStringSubmatch(match)
+		if groups[1] != "" {
+			return `\"` + groups[1] + hostOrRedacted(groups[2]) + `\"`
+		}
+
+		return `"` + groups[3] + hostOrRedacted(groups[4]) + `"`
+	})
+
 	return urlInText.ReplaceAllStringFunc(text, func(match string) string {
 		groups := urlInText.FindStringSubmatch(match)
 		return groups[1] + reduceToHost(strings.ReplaceAll(groups[2], `\/`, "/"))
 	})
+}
+
+func hostOrRedacted(afterScheme string) string {
+	host, _, ok := splitHost(strings.ReplaceAll(afterScheme, `\/`, "/"))
+	if !ok {
+		return redactedValue
+	}
+
+	return host
 }
 
 // originOf reduces an absolute URL to its scheme, host and port. Anything else is replaced.

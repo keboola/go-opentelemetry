@@ -171,6 +171,40 @@ func TestSetRoute_RenamesTheServerSpan(t *testing.T) {
 	assert.Equal(t, "/projects/{id}", route)
 }
 
+// A catch-all pattern of the mux in front of another router must not hide the route that the router sets.
+//
+//nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
+func TestSetRoute_WinsOverTheCatchAllPatternOfTheMux(t *testing.T) {
+	_, recorder := teltest.NewRecorder(t)
+	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		telhttp.SetRoute(r.Context(), "/projects/{id}")
+		w.WriteHeader(http.StatusOK)
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/", router)
+
+	serve(t, telhttp.Handler(mux), http.MethodPost, "/projects/7")
+
+	require.Len(t, recorder.Spans(), 1)
+	span := recorder.Spans()[0]
+	assert.Equal(t, "POST /projects/{id}", span.Name())
+	route, found := attr(span, "http.route")
+	require.True(t, found)
+	assert.Equal(t, "/projects/{id}", route)
+}
+
+//nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
+func TestHandler_RouteOfAPatternWithAHostAndAMethod(t *testing.T) {
+	_, recorder := teltest.NewRecorder(t)
+	mux := http.NewServeMux()
+	mux.Handle("GET example.com/items/{id}", ok())
+
+	serve(t, telhttp.Handler(mux), http.MethodGet, "http://example.com/items/42")
+
+	require.Len(t, recorder.Spans(), 1)
+	assert.Equal(t, "GET /items/{id}", recorder.Spans()[0].Name())
+}
+
 //nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
 func TestSetRoute_WithoutASpanDoesNothing(t *testing.T) {
 	teltest.NewRecorder(t)

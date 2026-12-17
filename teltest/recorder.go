@@ -20,14 +20,17 @@ type Recorder struct {
 }
 
 // NewRecorder calls Init with an in-memory span exporter and an in-memory metric reader. The global providers and
-// propagator are restored, and
-// the telemetry is shut down, when the test ends. Because Init sets the globals, tests that use it must not run in
-// parallel.
+// propagator are restored, and the telemetry is shut down, when the test ends. Because Init sets the globals, tests
+// that use it must not run in parallel.
+//
+// OpenTelemetry binds a tracer that was taken from the global provider before the first Init, for example in a
+// package variable, to the provider of that first Init for good. In a test, take the tracer from the global provider
+// when the code runs, or from the returned Telemetry.
 func NewRecorder(tb testing.TB) (*telemetry.Telemetry, *Recorder) {
 	tb.Helper()
 
 	// Init reads these variables, so the env of the test process must not change what a test sees.
-	for _, name := range []string{"OTEL_SDK_DISABLED", "OTEL_TRACES_SAMPLER", "OTEL_PROPAGATORS", "OTEL_METRICS_EXPORTER"} {
+	for _, name := range []string{"OTEL_SDK_DISABLED", "OTEL_TRACES_SAMPLER", "OTEL_PROPAGATORS", "OTEL_METRICS_EXPORTER", "KBC_OTEL_REDACTION"} {
 		tb.Setenv(name, "")
 	}
 

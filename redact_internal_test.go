@@ -21,6 +21,22 @@ func TestRedactInText(t *testing.T) {
 		{"IPv6 with a port", "http://[::1]:8080/path", "http://[::1]:8080"},
 		{"every URL of a text", "a http://one.test/x b https://two.test:81/y?z", "a http://one.test b https://two.test:81"},
 		{"no host but a user name and a password", "http://user:pass", "http://" + redactedValue},
+		{
+			"a quoted URL with a raw space in the query",
+			`Get "http://h.example.com/p?q=a b&token=secret": dial tcp`,
+			`Get "http://h.example.com": dial tcp`,
+		},
+		{
+			"a quoted URL with an escaped quote in the query",
+			`Get "http://h.example.com/p?q=a\"b c&token=secret": dial tcp`,
+			`Get "http://h.example.com": dial tcp`,
+		},
+		{
+			"a quoted URL in JSON with a raw space in the query",
+			`{"msg":"Get \"http://h.example.com/p?q=a b&token=secret\": dial tcp"}`,
+			`{"msg":"Get \"http://h.example.com\": dial tcp"}`,
+		},
+		{"a quoted URL without a host", `Get "http://user:pass b": x`, `Get "http://` + redactedValue + `": x`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

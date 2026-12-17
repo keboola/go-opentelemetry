@@ -7,7 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/trace"
 )
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
@@ -106,4 +108,20 @@ func TestNewRecorder_IgnoresTheEnvOfTheTestProcess(t *testing.T) {
 	span.End()
 
 	assert.Len(t, recorder.Spans(), 1)
+}
+
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestNewRecorder_KeepsTheRedactionOnWhateverTheEnvSays(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "off")
+
+	tel, recorder := teltest.NewRecorder(t)
+	ctx, parent := tel.TracerProvider().Tracer("test").Start(t.Context(), "parent")
+	_, call := tel.TracerProvider().Tracer("test").Start(ctx, "call", trace.WithSpanKind(trace.SpanKindClient))
+	call.SetAttributes(attribute.String("url.full", "https://example.com/path?token=abc"))
+	call.End()
+	parent.End()
+
+	spans := recorder.ByName("call")
+	require.Len(t, spans, 1)
+	assert.Contains(t, spans[0].Attributes(), attribute.String("url.full", "https://example.com"))
 }

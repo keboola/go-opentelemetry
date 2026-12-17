@@ -162,3 +162,24 @@ func receiverEndpoint(tb testing.TB, receiver *teltest.Receiver) string {
 	tb.Fatal("no endpoint in Env")
 	return ""
 }
+
+// The variables of the test process must not send the telemetry anywhere else than to the receiver.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestReceiver_EnvWinsOverTheEnvOfTheTestProcess(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:1/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "http://127.0.0.1:1/v1/metrics")
+	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
+	t.Setenv("OTEL_PROPAGATORS", "none")
+	receiver := teltest.NewReceiver(t)
+	setenv(t, receiver.Env())
+
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	require.NoError(t, tel.Shutdown(t.Context()))
+
+	require.NotNil(t, spanNamed(receiver.Spans(), "operation"))
+	assert.NotEmpty(t, receiver.Metrics())
+}

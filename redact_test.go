@@ -118,6 +118,19 @@ func TestRedaction_URLInTextsOfAnySpan(t *testing.T) {
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_URLInTheNameOfAnySpan(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+	tel, exporter := initRecording(t)
+
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "fetch "+secretURL)
+	span.End()
+
+	spans := exporter.GetSpans().Snapshots()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "fetch https://api.example.com:8443", spans[0].Name())
+}
+
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
 func TestRedaction_OffKeepsEverything(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "off")
 

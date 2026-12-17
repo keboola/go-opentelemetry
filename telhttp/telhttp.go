@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -48,7 +49,6 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 
 	otelOpts := []otelhttp.Option{
 		otelhttp.WithMeterProvider(metricnoop.NewMeterProvider()),
-		otelhttp.WithRouteTracking(),
 	}
 	if len(cfg.excludedPaths) > 0 {
 		otelOpts = append(otelOpts, otelhttp.WithFilter(func(r *http.Request) bool {
@@ -59,7 +59,7 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 		otelOpts = append(otelOpts, otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }))
 	}
 
-	return otelhttp.NewHandler(markPanic(otelhttp.RouteMiddleware(h)), "server", otelOpts...)
+	return otelhttp.NewHandler(markPanic(trackRoute(h)), "server", otelOpts...)
 }
 
 // markPanic sets the status of the SERVER span to ERROR when the handler panics. The SDK records the exception event
@@ -80,10 +80,49 @@ func markPanic(next http.Handler) http.Handler {
 	})
 }
 
+type routeKey struct{}
+
+// routeState tells whether SetRoute was called for the request.
+type routeState struct{ set atomic.Bool }
+
+// trackRoute names the SERVER span after the pattern of the http.ServeMux that matched, unless the handler called
+// SetRoute. A mux in front of another router, for example with the pattern "/", must not hide the route that the
+// router sets.
+func trackRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state := &routeState{}
+		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, state))
+		defer func() {
+			if !state.set.Load() {
+				if route := routeOfPattern(r.Pattern); route != "" {
+					SetRoute(r.Context(), route)
+				}
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// routeOfPattern returns the path of a mux pattern, without its method and host: "GET example.com/items/{id}" gives
+// "/items/{id}".
+func routeOfPattern(pattern string) string {
+	if _, afterMethod, found := strings.Cut(pattern, " "); found {
+		pattern = afterMethod
+	}
+	if i := strings.Index(pattern, "/"); i > 0 {
+		pattern = pattern[i:]
+	}
+
+	return pattern
+}
+
 // SetRoute names the SERVER span of the request after its method and the route, for example "GET /items/{id}", and
 // sets http.route. Call it from a router that knows the route only after the routing. It does nothing when ctx has no
 // recording span.
 func SetRoute(ctx context.Context, route string) {
+	if state, ok := ctx.Value(routeKey{}).(*routeState); ok {
+		state.set.Store(true)
+	}
 	span := trace.SpanFromContext(ctx)
 	if !span.IsRecording() {
 		return

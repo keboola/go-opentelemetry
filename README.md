@@ -143,7 +143,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   side.
 - `url.full`, `http.url` and `url.original` of a CLIENT span are cut to `scheme://host:port`. `url.path`, `url.query`,
   `url.fragment` and `http.target` are removed.
-- In the status description and the events of every span, a URL is cut to `scheme://host:port`.
+- In the name, the status description and the events of every span, a URL is cut to `scheme://host:port`. A URL in
+  quotes, as Go prints the URL of a failed request, ends at the closing quote.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
 
 ## Metrics
@@ -169,7 +170,12 @@ counter.Add(ctx, 1)
 `teltest.NewRecorder` calls `Init` with an in-memory exporter and an in-memory metric reader, so a test sees the spans
 that were ended, and `Metrics` and `Metric` collect the metrics when called. It restores the global providers and
 propagator when the test ends. Tests that use it must not run in parallel, because `Init` sets
-global state.
+global state. It ignores `OTEL_SDK_DISABLED`, `OTEL_TRACES_SAMPLER`, `OTEL_PROPAGATORS`, `OTEL_METRICS_EXPORTER` and
+`KBC_OTEL_REDACTION` of the test process.
+
+OpenTelemetry binds a tracer that was taken from the global provider before the first `Init`, for example in a package
+variable, to the provider of that first `Init` for good. In a test, take the tracer when the code runs, or from the
+returned `Telemetry`.
 
 ```go
 func TestLoad(t *testing.T) {
@@ -202,8 +208,9 @@ func TestJobsDone(t *testing.T) {
 ## Test an export
 
 `teltest.NewReceiver` is an OTLP/HTTP collector for a test. `Env` gives the variables that point `Init` to it, so a
-test sees what the real exporters send, as the collector would. `Spans` and `Metrics` return what arrived. The
-exporters send when `Shutdown` runs.
+test sees what the real exporters send, as the collector would. `Env` also resets the sampler and the propagators and
+sets the endpoint of each signal, so the variables of the test process do not send the telemetry elsewhere. `Spans`
+and `Metrics` return what arrived. The exporters send when `Shutdown` runs.
 
 ```go
 receiver := teltest.NewReceiver(t)

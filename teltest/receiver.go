@@ -97,13 +97,19 @@ func handle[Req, Resp proto.Message](
 	_, _ = w.Write(out)
 }
 
-// Env returns the environment variables that point telemetry.Init to the receiver, as NAME=value entries. Use them for
-// the process under test, or give each one to t.Setenv.
+// Env returns the environment variables that point telemetry.Init to the receiver, as NAME=value entries. They also
+// reset the sampler and the propagators to the defaults, and set the endpoint of each signal, so that the variables of
+// the test process do not send the telemetry elsewhere. Use them for the process under test, or give each one to
+// t.Setenv.
 func (r *Receiver) Env() []string {
 	return []string{
 		"OTEL_SDK_DISABLED=false",
 		"OTEL_METRICS_EXPORTER=otlp",
+		"OTEL_TRACES_SAMPLER=",
+		"OTEL_PROPAGATORS=",
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + r.server.URL,
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=" + r.server.URL + "/v1/traces",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=" + r.server.URL + "/v1/metrics",
 	}
 }
 
