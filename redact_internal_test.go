@@ -37,6 +37,17 @@ func TestRedactInText(t *testing.T) {
 			`{"msg":"Get \"http://h.example.com\": dial tcp"}`,
 		},
 		{"a quoted URL without a host", `Get "http://user:pass b": x`, `Get "http://` + redactedValue + `": x`},
+		{
+			"a single quoted URL with a raw space in the query",
+			`Get 'http://h.example.com/p?q=a b&token=secret': dial tcp`,
+			`Get 'http://h.example.com': dial tcp`,
+		},
+		{
+			"a backtick quoted URL with a raw space in the query",
+			"Get `http://h.example.com/p?q=a b&token=secret`: dial tcp",
+			"Get `http://h.example.com`: dial tcp",
+		},
+		{"a single quoted URL without a space", "see 'http://h.example.com/p?a=1'.", "see 'http://h.example.com'."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,4 +84,65 @@ func TestRedactionEnabled(t *testing.T) {
 	} {
 		assert.Equal(t, want, redactionEnabled(value), "KBC_OTEL_REDACTION=%q", value)
 	}
+}
+
+func TestRedactRequestURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ name, url, want string }{
+		{"user info", "https://a:SECRET@api.test/jobs/1", "https://api.test/jobs/1"},
+		{
+			"secret keys",
+			"https://api.test/jobs?token=SECRET&limit=10&X-Amz-Signature=SECRET&sig=SECRET",
+			"https://api.test/jobs?token=[redacted]&limit=10&X-Amz-Signature=[redacted]&sig=[redacted]",
+		},
+		{"path and query only", "/cb?code=SECRET&page=2", "/cb?code=[redacted]&page=2"},
+		{"fragment", "https://api.test/cb#access_token=SECRET", "https://api.test/cb#access_token=[redacted]"},
+		{"semicolon in a value", "/cb?token=a;SECRET", "/cb?token=[redacted]"},
+		{
+			"URL in a value",
+			"/cb?next=https%3A%2F%2Fu%3ASECRET%40other.test%2FSECRET&a=1",
+			"/cb?next=https://other.test&a=1",
+		},
+		{"no query", "/v1/items", "/v1/items"},
+		{"an invalid percent sequence stays as it is", "/cb?next=%zz://x&a=1", "/cb?next=%zz://x&a=1"},
+		{
+			"valid and invalid sequences in one value",
+			"/cb?next=a%zz%3A%2F%2Fu%3AS%40h.test%2Fx",
+			"/cb?next=a%zz://h.test",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, redactRequestURL(tt.url))
+		})
+	}
+}
+
+func TestRedactQuery_HidesTheValueOfASecretKey(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{
+		"token", "access_token", "refresh_token", "client_secret", "password", "passwd", "pwd", "pass",
+		"X-Amz-Credential", "X-Amz-Security-Token", "X-Goog-Signature", "sig", "signature", "code",
+		"code_verifier", "state", "key", "apikey", "api_key", "api-key", "x-api-key", "otp", "jwt", "auth",
+		"Authorization", "userCode", "device_code", "filter%5Btoken%5D", "%74oken", "access_key", "accessKey",
+		"private-key", "encryption_key", "AWSAccessKeyId", "session", "sessionid", "session_id", "sid",
+		"PHPSESSID", "filter[session]",
+	} {
+		assert.Equal(t, key+"=[redacted]", redactQuery(key+"=SECRET"), key)
+	}
+}
+
+func TestRedactQuery_KeepsOtherValues(t *testing.T) {
+	t.Parallel()
+
+	query := "page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&keys=a&sides=2&sessions=3&sort[code]="
+
+	assert.Equal(
+		t,
+		"page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&keys=a&sides=2&sessions=3&sort[code]=[redacted]",
+		redactQuery(query),
+	)
 }

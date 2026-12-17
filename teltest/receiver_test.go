@@ -13,6 +13,7 @@ import (
 	"github.com/keboola/go-opentelemetry/teltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	collectortrace "go.opentelemetry.io/proto/slim/otlp/collector/trace/v1"
 	tracev1 "go.opentelemetry.io/proto/slim/otlp/trace/v1"
@@ -182,4 +183,32 @@ func TestReceiver_EnvWinsOverTheEnvOfTheTestProcess(t *testing.T) {
 
 	require.NotNil(t, spanNamed(receiver.Spans(), "operation"))
 	assert.NotEmpty(t, receiver.Metrics())
+}
+
+// A test process that turns the redaction off must still see the redaction of the real platform.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestReceiver_EnvKeepsTheRedactionOnWhateverTheEnvSays(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "off")
+	receiver := teltest.NewReceiver(t)
+	setenv(t, receiver.Env())
+
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+	ctx, parent := tel.TracerProvider().Tracer("test").Start(t.Context(), "parent")
+	_, client := tel.TracerProvider().Tracer("test").Start(ctx, "call", trace.WithSpanKind(trace.SpanKindClient))
+	client.SetAttributes(attribute.String("url.full", "https://h.example.com/p?token=SECRET"))
+	client.End()
+	parent.End()
+	require.NoError(t, tel.Shutdown(t.Context()))
+
+	span := spanNamed(receiver.Spans(), "call")
+	require.NotNil(t, span)
+	var urlFull string
+	for _, kv := range span.GetAttributes() {
+		if kv.GetKey() == "url.full" {
+			urlFull = kv.GetValue().GetStringValue()
+		}
+	}
+	assert.Equal(t, "https://h.example.com", urlFull)
 }

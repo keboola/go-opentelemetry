@@ -36,8 +36,10 @@ func WithPublicEndpoint() Option {
 }
 
 // Handler makes a SERVER span for every request and continues the trace of its headers. The span is named after the
-// method and the route of an http.ServeMux pattern. For other routers, call SetRoute after the routing. A panic of the
-// handler sets the status of the span to ERROR, and then panics again.
+// method and the route of the http.ServeMux pattern that matched. The mux must be the handler itself or a handler that
+// Handler wraps directly: a middleware that copies the request in between hides the pattern. For other routers, and
+// behind such a middleware, call SetRoute after the routing. A panic of the handler sets the status of the span to
+// ERROR, and then panics again.
 //
 // Call Handler after telemetry.Init. The handler makes no HTTP metrics, because the platform collector takes only the
 // Go runtime metrics.
@@ -59,7 +61,14 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 		otelOpts = append(otelOpts, otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }))
 	}
 
-	return otelhttp.NewHandler(markPanic(trackRoute(h)), "server", otelOpts...)
+	instrumented := otelhttp.NewHandler(markPanic(trackRoute(h)), "server", otelOpts...)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state := &routeState{outerPattern: r.Pattern}
+		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, state))
+		r.Pattern = ""
+		instrumented.ServeHTTP(w, r)
+	})
 }
 
 // markPanic sets the status of the SERVER span to ERROR when the handler panics. The SDK records the exception event
@@ -82,21 +91,30 @@ func markPanic(next http.Handler) http.Handler {
 
 type routeKey struct{}
 
-// routeState tells whether SetRoute was called for the request.
-type routeState struct{ set atomic.Bool }
+// routeState holds what the span needs to know about the route of a request: whether SetRoute was called, and the
+// pattern of a mux in front of Handler.
+type routeState struct {
+	set          atomic.Bool
+	outerPattern string
+}
 
 // trackRoute names the SERVER span after the pattern of the http.ServeMux that matched, unless the handler called
-// SetRoute. A mux in front of another router, for example with the pattern "/", must not hide the route that the
-// router sets.
+// SetRoute. The pattern of a mux in front of Handler is the fallback. A catch-all pattern such as "/" must not hide the
+// route that a router sets, so Handler hides the outer pattern from otelhttp.
 func trackRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		state := &routeState{}
-		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, state))
+		state, _ := r.Context().Value(routeKey{}).(*routeState)
+		r = r.WithContext(r.Context())
 		defer func() {
-			if !state.set.Load() {
-				if route := routeOfPattern(r.Pattern); route != "" {
-					SetRoute(r.Context(), route)
-				}
+			if state == nil || state.set.Load() {
+				return
+			}
+			route := routeOfPattern(r.Pattern)
+			if route == "" {
+				route = routeOfPattern(state.outerPattern)
+			}
+			if route != "" {
+				SetRoute(r.Context(), route)
 			}
 		}()
 		next.ServeHTTP(w, r)

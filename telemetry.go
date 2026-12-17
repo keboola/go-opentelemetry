@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -156,13 +157,20 @@ func (t *Telemetry) MeterProvider() metric.MeterProvider {
 	return t.meterProvider
 }
 
-// Shutdown flushes and stops the exporters. It ignores the cancellation of ctx, and it is bounded to five seconds
-// when ctx has no deadline, or its deadline has already passed.
+// Shutdown flushes and stops the exporters of traces and metrics at the same time, so that a trace endpoint that does
+// not answer cannot use up the time of the metrics. It ignores the cancellation of ctx, and it is bounded to five
+// seconds when ctx has no deadline, or its deadline has already passed.
 func (t *Telemetry) Shutdown(ctx context.Context) error {
 	ctx, cancel := shutdownContext(ctx)
 	defer cancel()
 
-	return errors.Join(t.shutdownTraces(ctx), t.shutdownMetrics(ctx))
+	var traceErr error
+	var done sync.WaitGroup
+	done.Go(func() { traceErr = t.shutdownTraces(ctx) })
+	metricErr := t.shutdownMetrics(ctx)
+	done.Wait()
+
+	return errors.Join(traceErr, metricErr)
 }
 
 func shutdownContext(ctx context.Context) (context.Context, context.CancelFunc) {

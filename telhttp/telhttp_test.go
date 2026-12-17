@@ -193,6 +193,42 @@ func TestSetRoute_WinsOverTheCatchAllPatternOfTheMux(t *testing.T) {
 	assert.Equal(t, "/projects/{id}", route)
 }
 
+// A service that mounts the handler under an outer mux, with a catch-all pattern, must still get the route of SetRoute.
+//
+//nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
+func TestSetRoute_WinsOverThePatternOfAnOuterMux(t *testing.T) {
+	_, recorder := teltest.NewRecorder(t)
+	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		telhttp.SetRoute(r.Context(), "/projects/{id}")
+		w.WriteHeader(http.StatusOK)
+	})
+	outer := http.NewServeMux()
+	outer.Handle("/", telhttp.Handler(router))
+
+	serve(t, outer, http.MethodPost, "/projects/7")
+
+	require.Len(t, recorder.Spans(), 1)
+	span := recorder.Spans()[0]
+	assert.Equal(t, "POST /projects/{id}", span.Name())
+	route, found := attr(span, "http.route")
+	require.True(t, found)
+	assert.Equal(t, "/projects/{id}", route)
+}
+
+// Without SetRoute, the pattern of the outer mux names the span.
+//
+//nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
+func TestHandler_RouteOfTheOuterMuxIsTheFallback(t *testing.T) {
+	_, recorder := teltest.NewRecorder(t)
+	outer := http.NewServeMux()
+	outer.Handle("GET /items/{id}", telhttp.Handler(ok()))
+
+	serve(t, outer, http.MethodGet, "/items/42")
+
+	require.Len(t, recorder.Spans(), 1)
+	assert.Equal(t, "GET /items/{id}", recorder.Spans()[0].Name())
+}
+
 //nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
 func TestHandler_RouteOfAPatternWithAHostAndAMethod(t *testing.T) {
 	_, recorder := teltest.NewRecorder(t)

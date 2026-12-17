@@ -74,18 +74,68 @@ func TestRedaction_ClientSpanKeepsOnlyTheOriginOfTheURL(t *testing.T) {
 	assert.Equal(t, "api.example.com", value.AsString())
 }
 
+// The URL of a request that a service received keeps its path. User info and the values of secret query keys go.
+//
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_ServerSpanAttributesAreNotChanged(t *testing.T) {
+func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 
-	span := ended(t, trace.SpanKindServer, func(span trace.Span) {
-		span.SetAttributes(attribute.String("url.path", "/v1/items"), attribute.String("url.full", secretURL))
-	})
+	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(
+					attribute.String("url.path", "/v1/items"),
+					attribute.String("url.full", secretURL),
+					attribute.String("url.query", "code=SECRET1&page=2"),
+					attribute.String("http.target", "/cb?token=SECRET2&limit=10"),
+					attribute.String("http.url", secretURL),
+					attribute.String("url.original", secretURL),
+				)
+			})
 
-	path, _ := attrValue(span, "url.path")
-	full, _ := attrValue(span, "url.full")
-	assert.Equal(t, "/v1/items", path.AsString())
-	assert.Equal(t, secretURL, full.AsString())
+			want := map[string]string{
+				"url.path":     "/v1/items",
+				"url.full":     "https://api.example.com:8443/v1/items?token=[redacted]#frag",
+				"url.query":    "code=[redacted]&page=2",
+				"http.target":  "/cb?token=[redacted]&limit=10",
+				"http.url":     "https://api.example.com:8443/v1/items?token=[redacted]#frag",
+				"url.original": "https://api.example.com:8443/v1/items?token=[redacted]#frag",
+			}
+			for key, expected := range want {
+				value, ok := attrValue(span, key)
+				require.True(t, ok, key)
+				assert.Equal(t, expected, value.AsString(), key)
+			}
+		})
+	}
+}
+
+// A URL in any other string attribute is a text, as in the PHP bundle.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_URLInAnyStringAttributeOfAnySpan(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	for _, kind := range []trace.SpanKind{
+		trace.SpanKindClient, trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindProducer,
+	} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(
+					attribute.String("callback", "https://h.example.com/p?token=SECRET"),
+					attribute.StringSlice("urls", []string{"https://a.example.com/x?code=S", "plain"}),
+					attribute.Int("count", 3),
+				)
+			})
+
+			callback, _ := attrValue(span, "callback")
+			assert.Equal(t, "https://h.example.com", callback.AsString())
+			urls, _ := attrValue(span, "urls")
+			assert.Equal(t, []string{"https://a.example.com", "plain"}, urls.AsStringSlice())
+			count, _ := attrValue(span, "count")
+			assert.Equal(t, int64(3), count.AsInt64())
+		})
+	}
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.

@@ -109,6 +109,19 @@ func TestInit_MeterProviderIsTheGlobalOne(t *testing.T) {
 	assert.Equal(t, int64(3), sum.DataPoints[0].Value)
 }
 
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestInit_MetricsExporterIsNotCaseSensitive(t *testing.T) {
+	otlpReceiver(t, http.StatusOK)
+	for _, value := range []string{"OTLP", " None "} {
+		t.Setenv("OTEL_METRICS_EXPORTER", value)
+
+		tel, err := telemetry.Init(t.Context(), telemetry.WithExporter(tracetest.NewInMemoryExporter()))
+
+		require.NoError(t, err, value)
+		require.NoError(t, tel.Shutdown(t.Context()), value)
+	}
+}
+
 func TestInit_UnsupportedMetricsExporterIsAnError(t *testing.T) {
 	t.Setenv("OTEL_METRICS_EXPORTER", "prometheus")
 

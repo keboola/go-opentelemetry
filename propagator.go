@@ -23,7 +23,7 @@ func newPropagator(names string) (propagation.TextMapPropagator, error) {
 	var propagators []propagation.TextMapPropagator
 	traceContext := false
 	for name := range strings.SplitSeq(names, ",") {
-		switch strings.TrimSpace(name) {
+		switch strings.ToLower(strings.TrimSpace(name)) {
 		case "tracecontext":
 			traceContext = true
 		case "b3":

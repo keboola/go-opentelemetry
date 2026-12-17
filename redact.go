@@ -18,6 +18,10 @@ var (
 	quotedURL = regexp.MustCompile(
 		`(?s)\\"([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)(.*?)\\"|"([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)((?:[^"\\]|\\.)*)"`,
 	)
+	// The same for a URL in single quotes or backticks.
+	quotedURLInQuotes = regexp.MustCompile(
+		`'([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)([^']*)'|` + "`" + `([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)([^` + "`" + `]*)` + "`",
+	)
 	absoluteURL  = regexp.MustCompile(`(?s)^([A-Za-z][A-Za-z0-9+.-]*://)(.*)$`)
 	hostAndPort  = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9._%\x{80}-\x{10FFFF}-]*)(?::[0-9]+)?`)
 	closingMarks = regexp.MustCompile(`['")\]},.;:!\\]*$`)
@@ -37,11 +41,18 @@ func redactionEnabled(value string) bool {
 }
 
 // redactSpan returns a copy of the span without the URL parts that can hold secrets. On a CLIENT span the URL
-// attributes keep scheme, host and port. In the status and in the events of any span, a URL keeps scheme, host and port.
+// attributes keep scheme, host and port. On a SERVER, INTERNAL or CONSUMER span they keep the path and lose user info
+// and the values of secret query keys. A URL in any other string value, in the name, in the status and in the events
+// of any span keeps scheme, host and port.
 func redactSpan(span sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
-	attributes := span.Attributes()
-	if span.SpanKind() == trace.SpanKindClient {
-		attributes = redactClientAttributes(attributes)
+	var attributes []attribute.KeyValue
+	switch kind := span.SpanKind(); {
+	case kind == trace.SpanKindClient:
+		attributes = redactClientAttributes(span.Attributes())
+	case ownRequestURL(kind):
+		attributes = redactOwnRequestAttributes(span.Attributes())
+	default:
+		attributes = redactTextAttributes(span.Attributes())
 	}
 
 	status := span.Status()
@@ -85,7 +96,7 @@ func redactClientAttributes(attributes []attribute.KeyValue) []attribute.KeyValu
 		case "url.path", "url.query", "url.fragment", "http.target":
 			continue
 		}
-		redacted = append(redacted, kv)
+		redacted = append(redacted, redactTextValue(kv))
 	}
 
 	return redacted
@@ -94,10 +105,7 @@ func redactClientAttributes(attributes []attribute.KeyValue) []attribute.KeyValu
 func redactTextAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
 	redacted := make([]attribute.KeyValue, len(attributes))
 	for i, kv := range attributes {
-		if kv.Value.Type() == attribute.STRING {
-			kv.Value = attribute.StringValue(redactInText(kv.Value.AsString()))
-		}
-		redacted[i] = kv
+		redacted[i] = redactTextValue(kv)
 	}
 
 	return redacted
@@ -116,6 +124,15 @@ func redactInText(text string) string {
 		}
 
 		return `"` + groups[3] + hostOrRedacted(groups[4]) + `"`
+	})
+
+	text = quotedURLInQuotes.ReplaceAllStringFunc(text, func(match string) string {
+		groups := quotedURLInQuotes.FindStringSubmatch(match)
+		if groups[1] != "" {
+			return "'" + groups[1] + hostOrRedacted(groups[2]) + "'"
+		}
+
+		return "`" + groups[3] + hostOrRedacted(groups[4]) + "`"
 	})
 
 	return urlInText.ReplaceAllStringFunc(text, func(match string) string {

@@ -43,7 +43,7 @@ tracer := otel.Tracer("my-service")
 
 The environment wins over every default.
 
-Values are matched in lowercase. `OTEL_TRACES_EXPORTER` and `OTEL_EXPORTER_OTLP_PROTOCOL` are not read: traces always go out over
+Values are matched without regard to case. `OTEL_TRACES_EXPORTER` and `OTEL_EXPORTER_OTLP_PROTOCOL` are not read: traces always go out over
 OTLP/HTTP with protobuf.
 
 | Variable | Default | Notes |
@@ -112,7 +112,9 @@ Call these after `Init`. They take the global providers and propagator. They mak
 platform collector takes only the Go runtime metrics.
 
 `telhttp.Handler` makes the SERVER span of a request. It continues the trace of the incoming headers. For an
-`http.ServeMux` the span is named after the pattern, for example `GET /items/{id}`.
+`http.ServeMux` the span is named after the pattern, for example `GET /items/{id}`. The mux must be the handler that
+`Handler` wraps, or a mux in front of `Handler`. A middleware between `Handler` and the mux that copies the request hides
+the pattern: call `SetRoute` in that case.
 
 ```go
 handler := telhttp.Handler(mux, telhttp.WithExcludedPaths("/health-check"))
@@ -143,8 +145,12 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   side.
 - `url.full`, `http.url` and `url.original` of a CLIENT span are cut to `scheme://host:port`. `url.path`, `url.query`,
   `url.fragment` and `http.target` are removed.
-- In the name, the status description and the events of every span, a URL is cut to `scheme://host:port`. A URL in
-  quotes, as Go prints the URL of a failed request, ends at the closing quote.
+- A SERVER, INTERNAL or CONSUMER span holds the URL of a request that the service received. Its `url.full`,
+  `http.url`, `url.original`, `url.query` and `http.target` keep the path, and lose user info and the value of every
+  secret query key (`token`, `code`, `state`, `sig`, `password`, `*key`, `*session` and similar). The names are the ones
+  of the PHP bundle.
+- In the name, the status description, the events and every other string value of a span, a URL is cut to
+  `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
 
 ## Metrics

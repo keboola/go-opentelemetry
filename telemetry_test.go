@@ -172,6 +172,20 @@ func TestInit_PropagatorsFromEnv(t *testing.T) {
 	assert.Empty(t, headers.Get("X-B3-TraceId"))
 }
 
+func TestInit_PropagatorNamesAreNotCaseSensitive(t *testing.T) {
+	t.Setenv("OTEL_PROPAGATORS", " TraceContext , B3Multi ")
+	tel, _ := initRecording(t)
+
+	ctx, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	defer span.End()
+
+	headers := propagation.HeaderCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, headers)
+
+	assert.NotEmpty(t, headers.Get("traceparent"))
+	assert.NotEmpty(t, headers.Get("X-B3-TraceId"))
+}
+
 func TestInit_UnknownPropagatorIsAnError(t *testing.T) {
 	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 	t.Setenv("OTEL_PROPAGATORS", "tracecontext,baggage")
@@ -336,6 +350,50 @@ func TestInit_ShutdownFlushesWhenTheDeadlineOfTheCallerHasPassed(t *testing.T) {
 	require.NoError(t, tel.Shutdown(expired))
 
 	assert.Equal(t, 1, receiver.count("/v1/traces"))
+	assert.Equal(t, 1, receiver.count("/v1/metrics"))
+}
+
+// hangingTraceReceiver answers /v1/metrics at once and never answers /v1/traces.
+func hangingTraceReceiver(t *testing.T) *receiver {
+	t.Helper()
+
+	r := &receiver{requests: map[string]int{}, bodies: map[string]string{}}
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/v1/traces" {
+			select {
+			case <-release:
+			case <-req.Context().Done():
+			}
+			return
+		}
+		r.mu.Lock()
+		r.requests[req.URL.Path]++
+		r.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+
+	return r
+}
+
+// The two exporters share one time budget. A trace endpoint that hangs must not use it all before the metrics start.
+//
+//nolint:paralleltest // Init sets the global tracer and meter providers.
+func TestInit_ShutdownSendsTheMetricsWhenTheTraceEndpointHangs(t *testing.T) {
+	receiver := hangingTraceReceiver(t)
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, errors.New("test"))
+	defer cancel()
+	err = tel.Shutdown(ctx)
+
+	require.Error(t, err, "the trace export cannot finish")
 	assert.Equal(t, 1, receiver.count("/v1/metrics"))
 }
 

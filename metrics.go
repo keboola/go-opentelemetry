@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -23,7 +24,7 @@ func newMeterProvider(
 	cfg config,
 	res *resource.Resource,
 ) (metric.MeterProvider, func(context.Context) error, error) {
-	exporter := os.Getenv("OTEL_METRICS_EXPORTER")
+	exporter := strings.ToLower(strings.TrimSpace(os.Getenv("OTEL_METRICS_EXPORTER")))
 	if exporter != "" && exporter != "otlp" && exporter != valueNone {
 		return nil, nil, errors.New("unsupported OTEL_METRICS_EXPORTER value " + strconv.Quote(exporter))
 	}
