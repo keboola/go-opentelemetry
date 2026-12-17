@@ -4,7 +4,8 @@ OpenTelemetry setup for Keboola Go services. One call, `Init`, builds the tracer
 the standard `OTEL_*` environment variables, with defaults that match the rest of the platform, and sets the global
 providers and propagator. The meter provider also sends the Go runtime metrics.
 
-The module has its own `go.mod` and does not import any other Keboola package.
+The module has its own `go.mod` and does not import any other Keboola package. It depends only on the standard library,
+OpenTelemetry (core, SDK, OTLP exporters, B3, Go runtime metrics) and `otelhttp`.
 
 ## Install
 
@@ -69,14 +70,81 @@ load := func(ctx context.Context) (err error) {
 }
 ```
 
+## Units of work
+
+`StartUnit` starts the root span of one unit of a worker, a loop or a CronJob. The span never gets `ctx` as parent, so
+the context of a long-lived loop does not become the parent of every unit. The function it returns ends the span like
+`End`. When the unit panics, the span gets the error `panic: ...` with the stack, and the panic goes on.
+
+```go
+process := func(ctx context.Context) (err error) {
+	ctx, end := telemetry.StartUnit(ctx, "process job")
+	defer end(&err)
+
+	return doWork(ctx)
+}
+```
+
+For a consumer of messages, pass `trace.WithSpanKind(trace.SpanKindConsumer)`.
+
 ## Trace ids in logs
+
+`SlogHandler` wraps a `slog.Handler`. It adds `trace_id` and `span_id` to every record whose context has a valid span.
+Use the calls that take a context.
+
+```go
+logger := slog.New(telemetry.SlogHandler(slog.NewJSONHandler(os.Stdout, nil)))
+logger.InfoContext(ctx, "request done")
+```
+
+slog puts the attributes of a record in the open group, so after `logger.WithGroup("g")` they are in `g`.
+
+`TraceIDs` returns the ids for any other logger. Both are empty when `ctx` has no valid span.
 
 ```go
 traceID, spanID := telemetry.TraceIDs(ctx)
 logger.Info("request done", "trace_id", traceID, "span_id", spanID)
 ```
 
-Both are empty when `ctx` has no valid span.
+## HTTP server and client
+
+Call these after `Init`. They take the global providers and propagator. They make no HTTP metrics, because the
+platform collector takes only the Go runtime metrics.
+
+`telhttp.Handler` makes the SERVER span of a request. It continues the trace of the incoming headers. For an
+`http.ServeMux` the span is named after the pattern, for example `GET /items/{id}`.
+
+```go
+handler := telhttp.Handler(mux, telhttp.WithExcludedPaths("/health-check"))
+```
+
+- `WithExcludedPaths` makes no span for the exact paths.
+- `WithPublicEndpoint` is for a service that takes requests from the internet. A trace id from the caller is not
+  trusted: the span is a new root and links to the span of the caller.
+- A panic of the handler sets the status ERROR, and the panic goes on.
+
+For another router, call `telhttp.SetRoute` after the routing. It names the span `METHOD route` and sets `http.route`.
+
+```go
+telhttp.SetRoute(r.Context(), "/items/{id}")
+```
+
+`telhttp.Transport` makes a CLIENT span for every request and sends the trace headers. A request without a parent span
+makes no span and sends no headers. It has the type of `rest.Config.WrapTransport` of client-go.
+
+```go
+client := &http.Client{Transport: telhttp.Transport(nil)}
+```
+
+### Rules that every CLIENT span follows
+
+- A CLIENT span without a parent span is never made. This holds for the global provider and for `Init`'s provider, so
+  libraries that use the global provider follow it too. Such a span would be a root span of a trace that has no server
+  side.
+- `url.full`, `http.url` and `url.original` of a CLIENT span are cut to `scheme://host:port`. `url.path`, `url.query`,
+  `url.fragment` and `http.target` are removed.
+- In the status description and the events of every span, a URL is cut to `scheme://host:port`.
+- `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
 
 ## Metrics
 
@@ -131,9 +199,44 @@ func TestJobsDone(t *testing.T) {
 }
 ```
 
+## Test an export
+
+`teltest.NewReceiver` is an OTLP/HTTP collector for a test. `Env` gives the variables that point `Init` to it, so a
+test sees what the real exporters send, as the collector would. `Spans` and `Metrics` return what arrived. The
+exporters send when `Shutdown` runs.
+
+```go
+receiver := teltest.NewReceiver(t)
+for _, entry := range receiver.Env() {
+	name, value, _ := strings.Cut(entry, "=")
+	t.Setenv(name, value)
+}
+tel, err := telemetry.Init(t.Context())
+require.NoError(t, err)
+
+handler.ServeHTTP(httptest.NewRecorder(), req)
+require.NoError(t, tel.Shutdown(t.Context()))
+
+assert.Len(t, receiver.Spans(), 1)
+```
+
+## Other libraries
+
+The module does not wrap them, so it does not depend on them. Add the instrumentation in the service. These versions
+need OpenTelemetry 1.48 or older, so they work with this module. The code of this table is not compiled here.
+
+| Library | Package | How |
+|---|---|---|
+| pgx | `github.com/exaring/otelpgx` v0.14.0 | `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` before `pgxpool.NewWithConfig` |
+| gRPC | `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` v0.73.0 | `grpc.WithStatsHandler(otelgrpc.NewClientHandler())` and `grpc.StatsHandler(otelgrpc.NewServerHandler())` |
+| Redis | `github.com/redis/go-redis/extra/redisotel/v9` v9.24.1 | `redisotel.InstrumentTracing(client)` |
+| zap | | Add `trace_id` and `span_id` from `telemetry.TraceIDs(ctx)` to the fields. |
+| logr | | The same, in the `logr.Logger` that your code makes from the context. |
+
 ## Examples in this file
 
-The code above is copied from `example_test.go` and `teltest/example_test.go`, which CI compiles, except the
-`logger.Info` line, which depends on your logger. `ExampleEnd` and `ExampleTraceIDs` also run and check their output;
-`ExampleInit` and `ExampleTelemetry_MeterProvider` are only compiled, because they would connect to a collector.
-`TestLoad` and `TestJobsDone` in `teltest/example_test.go` run.
+The code above is copied from `example_test.go`, `telhttp/example_test.go` and `teltest/example_test.go`, which CI
+compiles, except the `logger.Info` line and the table of other libraries, which depend on your code. `ExampleEnd`,
+`ExampleTraceIDs` and `ExampleSlogHandler` also run and check their output. The other examples are only compiled,
+because they would connect to a collector or a server. `TestLoad`, `TestJobsDone` and `TestExport` in
+`teltest/example_test.go` run.

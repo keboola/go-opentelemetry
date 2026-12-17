@@ -1,9 +1,11 @@
 package telemetry_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -76,4 +78,31 @@ func ExampleTelemetry_MeterProvider() {
 		return
 	}
 	counter.Add(ctx, 1)
+}
+
+// StartUnit has no Output comment on purpose: it is compiled, but not run, because it uses the global provider.
+func ExampleStartUnit() {
+	process := func(ctx context.Context) (err error) {
+		ctx, end := telemetry.StartUnit(ctx, "process job")
+		defer end(&err)
+
+		return doWork(ctx)
+	}
+	_ = process(context.Background())
+}
+
+func doWork(context.Context) error { return nil }
+
+func ExampleSlogHandler() {
+	var out bytes.Buffer
+	logger := slog.New(telemetry.SlogHandler(slog.NewTextHandler(&out, nil)))
+
+	tracer := sdktrace.NewTracerProvider().Tracer("my-service")
+	ctx, span := tracer.Start(context.Background(), "request")
+	defer span.End()
+	logger.InfoContext(ctx, "request done")
+
+	traceID, _ := telemetry.TraceIDs(ctx)
+	fmt.Println(bytes.Contains(out.Bytes(), []byte("trace_id="+traceID)))
+	// Output: true
 }
