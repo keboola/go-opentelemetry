@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -147,16 +148,24 @@ func TestRedactQuery_KeepsOtherValues(t *testing.T) {
 	)
 }
 
-// The check runs for every query key of every server span, so it must not build a new replacer for each key.
+// The check runs for every query key of every server span, so it must not build a new replacer for each key. A
+// replacer costs about 6 KB per key, and the check itself about 16 bytes. The bound is loose on purpose, and it counts
+// bytes: the race detector and the coverage mode change the number of allocations.
 //
-//nolint:paralleltest // testing.AllocsPerRun cannot run in a parallel test.
+//nolint:paralleltest // It reads the allocation counter of the process, so no other test may run at the same time.
 func TestIsSecretKey_DoesNotBuildAReplacerForEachKey(t *testing.T) {
-	allocs := testing.AllocsPerRun(100, func() {
+	const runs = 1000
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
 		isSecretKey("include")
 		isSecretKey("X-Amz-Signature")
-	})
+	}
+	runtime.ReadMemStats(&after)
 
-	assert.LessOrEqual(t, allocs, 6.0)
+	bytesPerRun := (after.TotalAlloc - before.TotalAlloc) / runs
+	assert.Less(t, bytesPerRun, uint64(3000))
 }
 
 func BenchmarkRedactRequestURL(b *testing.B) {

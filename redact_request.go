@@ -82,7 +82,11 @@ func redactQuery(query string) string {
 // and a key such as filter[code] counts when one of its segments does.
 func isSecretKey(key string) bool {
 	key = strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(rawURLDecode(key)), "-", ""), "_", "")
-	if slices.ContainsFunc(bracket.Split(key, -1), isSecretSegment) {
+	segments := []string{key}
+	if strings.ContainsAny(key, "[]") {
+		segments = bracket.Split(key, -1)
+	}
+	if slices.ContainsFunc(segments, isSecretSegment) {
 		return true
 	}
 
