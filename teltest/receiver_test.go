@@ -2,6 +2,7 @@ package teltest_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
+	collectortrace "go.opentelemetry.io/proto/slim/otlp/collector/trace/v1"
 	tracev1 "go.opentelemetry.io/proto/slim/otlp/trace/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func setenv(t *testing.T, env []string) {
@@ -95,13 +98,7 @@ func TestReceiver_AnswersABrokenBodyWithBadRequest(t *testing.T) {
 	t.Parallel()
 
 	receiver := teltest.NewReceiver(t)
-	var endpoint string
-	for _, entry := range receiver.Env() {
-		if value, found := strings.CutPrefix(entry, "OTEL_EXPORTER_OTLP_ENDPOINT="); found {
-			endpoint = value
-		}
-	}
-	require.NotEmpty(t, endpoint)
+	endpoint := receiverEndpoint(t, receiver)
 
 	for _, path := range []string{"/v1/traces", "/v1/metrics"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+path, bytes.NewReader([]byte("not protobuf \xff")))
@@ -113,4 +110,55 @@ func TestReceiver_AnswersABrokenBodyWithBadRequest(t *testing.T) {
 	}
 	assert.Empty(t, receiver.Spans())
 	assert.Empty(t, receiver.Metrics())
+}
+
+func TestReceiver_AcceptsGzipBodies(t *testing.T) {
+	t.Parallel()
+
+	receiver := teltest.NewReceiver(t)
+	endpoint := receiverEndpoint(t, receiver)
+	request := &collectortrace.ExportTraceServiceRequest{ResourceSpans: []*tracev1.ResourceSpans{{
+		ScopeSpans: []*tracev1.ScopeSpans{{Spans: []*tracev1.Span{{Name: "zipped"}}}},
+	}}}
+	body, err := proto.Marshal(request)
+	require.NoError(t, err)
+
+	post := func(payload []byte) int {
+		var zipped bytes.Buffer
+		writer := gzip.NewWriter(&zipped)
+		_, err := writer.Write(payload)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+"/v1/traces", &zipped)
+		require.NoError(t, err)
+		req.Header.Set("Content-Encoding", "gzip")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		return resp.StatusCode
+	}
+
+	assert.Equal(t, http.StatusOK, post(body))
+	assert.NotNil(t, spanNamed(receiver.Spans(), "zipped"))
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+"/v1/traces", strings.NewReader("not gzip"))
+	require.NoError(t, err)
+	req.Header.Set("Content-Encoding", "gzip")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func receiverEndpoint(tb testing.TB, receiver *teltest.Receiver) string {
+	tb.Helper()
+
+	for _, entry := range receiver.Env() {
+		if value, found := strings.CutPrefix(entry, "OTEL_EXPORTER_OTLP_ENDPOINT="); found {
+			return value
+		}
+	}
+	tb.Fatal("no endpoint in Env")
+	return ""
 }
