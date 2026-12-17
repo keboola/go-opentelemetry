@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -35,25 +34,4 @@ func (t rootClientTracer) Start(
 	}
 
 	return t.Tracer.Start(ctx, name, opts...)
-}
-
-// guardedExporter is the last step before the exporter. It drops the CLIENT spans without a parent that a tracer
-// of the raw SDK provider made, for example one taken from span.TracerProvider().
-type guardedExporter struct {
-	sdktrace.SpanExporter
-}
-
-func (e guardedExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
-	kept := make([]sdktrace.ReadOnlySpan, 0, len(spans))
-	for _, span := range spans {
-		if span.SpanKind() == trace.SpanKindClient && !span.Parent().IsValid() {
-			continue
-		}
-		kept = append(kept, span)
-	}
-	if len(kept) == 0 {
-		return nil
-	}
-
-	return e.SpanExporter.ExportSpans(ctx, kept)
 }

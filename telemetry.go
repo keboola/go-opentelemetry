@@ -123,14 +123,15 @@ func newTracerProvider(
 	res *resource.Resource,
 ) (trace.TracerProvider, func(context.Context) error, error) {
 	providerOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
+	redact := redactionEnabled(os.Getenv("KBC_OTEL_REDACTION"))
 	if cfg.exporter == nil {
 		exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}))
 		if err != nil {
 			return nil, nil, err
 		}
-		providerOpts = append(providerOpts, sdktrace.WithBatcher(guardedExporter{exporter}))
+		providerOpts = append(providerOpts, sdktrace.WithBatcher(guardedExporter{SpanExporter: exporter, redact: redact}))
 	} else {
-		providerOpts = append(providerOpts, sdktrace.WithSyncer(guardedExporter{cfg.exporter}))
+		providerOpts = append(providerOpts, sdktrace.WithSyncer(guardedExporter{SpanExporter: cfg.exporter, redact: redact}))
 	}
 	for _, processor := range cfg.processors {
 		providerOpts = append(providerOpts, sdktrace.WithSpanProcessor(processor))
