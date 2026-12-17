@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -81,10 +82,8 @@ func redactQuery(query string) string {
 // and a key such as filter[code] counts when one of its segments does.
 func isSecretKey(key string) bool {
 	key = strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(rawURLDecode(key)))
-	for _, segment := range bracket.Split(key, -1) {
-		if isSecretSegment(segment) {
-			return true
-		}
+	if slices.ContainsFunc(bracket.Split(key, -1), isSecretSegment) {
+		return true
 	}
 
 	for _, fragment := range []string{
