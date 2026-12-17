@@ -148,7 +148,7 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
 - A SERVER, INTERNAL or CONSUMER span holds the URL of a request that the service received. Its `url.full`,
   `http.url`, `url.original`, `url.query` and `http.target` keep the path, and lose user info and the value of every
   secret query key (`token`, `code`, `state`, `sig`, `password`, `*key`, `*session` and similar). The names are the ones
-  of the PHP bundle.
+  of the PHP [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle).
 - In the name, the status description, the events and every other string value of a span, a URL is cut to
   `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.

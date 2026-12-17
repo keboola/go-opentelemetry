@@ -100,11 +100,15 @@ type routeState struct {
 
 // trackRoute names the SERVER span after the pattern of the http.ServeMux that matched, unless the handler called
 // SetRoute. The pattern of a mux in front of Handler is the fallback. A catch-all pattern such as "/" must not hide the
-// route that a router sets, so Handler hides the outer pattern from otelhttp.
+// route that a router sets, so Handler hides the outer pattern from otelhttp. The handler still sees it in
+// r.Pattern, until a mux inside Handler sets its own.
 func trackRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		state, _ := r.Context().Value(routeKey{}).(*routeState)
 		r = r.WithContext(r.Context())
+		if state != nil {
+			r.Pattern = state.outerPattern
+		}
 		defer func() {
 			if state == nil || state.set.Load() {
 				return

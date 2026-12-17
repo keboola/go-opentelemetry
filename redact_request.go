@@ -81,7 +81,7 @@ func redactQuery(query string) string {
 // isSecretKey tells whether the value of a query key is secret. The key is compared in lower case, without `-` and `_`,
 // and a key such as filter[code] counts when one of its segments does.
 func isSecretKey(key string) bool {
-	key = strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(rawURLDecode(key)))
+	key = strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(rawURLDecode(key)), "-", ""), "_", "")
 	if slices.ContainsFunc(bracket.Split(key, -1), isSecretSegment) {
 		return true
 	}

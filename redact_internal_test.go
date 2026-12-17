@@ -146,3 +146,22 @@ func TestRedactQuery_KeepsOtherValues(t *testing.T) {
 		redactQuery(query),
 	)
 }
+
+// The check runs for every query key of every server span, so it must not build a new replacer for each key.
+//
+//nolint:paralleltest // testing.AllocsPerRun cannot run in a parallel test.
+func TestIsSecretKey_DoesNotBuildAReplacerForEachKey(t *testing.T) {
+	allocs := testing.AllocsPerRun(100, func() {
+		isSecretKey("include")
+		isSecretKey("X-Amz-Signature")
+	})
+
+	assert.LessOrEqual(t, allocs, 6.0)
+}
+
+func BenchmarkRedactRequestURL(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		redactRequestURL("/v1/items?include=columns&limit=100&offset=0&token=secret")
+	}
+}

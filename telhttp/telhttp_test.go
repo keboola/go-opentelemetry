@@ -229,6 +229,24 @@ func TestHandler_RouteOfTheOuterMuxIsTheFallback(t *testing.T) {
 	assert.Equal(t, "GET /items/{id}", recorder.Spans()[0].Name())
 }
 
+// Handler must not change what the application sees: under an outer mux, r.Pattern is the pattern of that mux.
+//
+//nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
+func TestHandler_ApplicationSeesThePatternOfTheOuterMux(t *testing.T) {
+	teltest.NewRecorder(t)
+	var seen string
+	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Pattern
+		w.WriteHeader(http.StatusOK)
+	})
+	outer := http.NewServeMux()
+	outer.Handle("GET /items/{id}", telhttp.Handler(app))
+
+	serve(t, outer, http.MethodGet, "/items/42")
+
+	assert.Equal(t, "GET /items/{id}", seen)
+}
+
 //nolint:paralleltest // NewRecorder sets the global tracer provider and propagator.
 func TestHandler_RouteOfAPatternWithAHostAndAMethod(t *testing.T) {
 	_, recorder := teltest.NewRecorder(t)
