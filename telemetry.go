@@ -128,9 +128,9 @@ func newTracerProvider(
 		if err != nil {
 			return nil, nil, err
 		}
-		providerOpts = append(providerOpts, sdktrace.WithBatcher(exporter))
+		providerOpts = append(providerOpts, sdktrace.WithBatcher(guardedExporter{exporter}))
 	} else {
-		providerOpts = append(providerOpts, sdktrace.WithSyncer(cfg.exporter))
+		providerOpts = append(providerOpts, sdktrace.WithSyncer(guardedExporter{cfg.exporter}))
 	}
 	for _, processor := range cfg.processors {
 		providerOpts = append(providerOpts, sdktrace.WithSpanProcessor(processor))
@@ -141,7 +141,7 @@ func newTracerProvider(
 
 	provider := sdktrace.NewTracerProvider(providerOpts...)
 
-	return provider, provider.Shutdown, nil
+	return rootClientProvider{provider}, provider.Shutdown, nil
 }
 
 // TracerProvider returns the provider that Init set as the global one.
