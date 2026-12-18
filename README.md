@@ -43,7 +43,7 @@ tracer := otel.Tracer("my-service")
 
 The environment wins over every default.
 
-Values are matched without regard to case. `OTEL_TRACES_EXPORTER` and `OTEL_EXPORTER_OTLP_PROTOCOL` are not read: traces always go out over
+Values are matched without regard to case. `OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER` and `OTEL_EXPORTER_OTLP_PROTOCOL` are not read: traces always go out over
 OTLP/HTTP with protobuf.
 
 | Variable | Default | Notes |
@@ -53,7 +53,7 @@ OTLP/HTTP with protobuf.
 | `OTEL_PROPAGATORS` | `b3multi,tracecontext` | Also `b3` and `none`. `tracecontext` is always applied last, so `tracestate` is kept. A name that is not supported, such as `baggage` or `datadog`, is skipped with one warning. When no name is supported, the default is used. B3 headers are sent only for a valid span. |
 | `OTEL_TRACES_SAMPLER` | `always_on` | |
 | `OTEL_SDK_DISABLED` | `false` | With `true` no span or metric is made, but the propagator is still set. |
-| `OTEL_METRICS_EXPORTER` | `otlp` | Or `none`. Any other value makes `Init` return an error. |
+| `OTEL_METRICS_EXPORTER` | `otlp` | Or `none`. Any other value, such as `prometheus`, is reported in one warning and handled as `none`: no metrics are sent. |
 | `OTEL_METRIC_EXPORT_INTERVAL`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | 60 s, cumulative | The SDK defaults. |
 
 `Init` writes the warning above, and every error that the SDK reports later, such as a failed export, to stderr as one

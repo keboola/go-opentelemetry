@@ -2,9 +2,8 @@ package telemetry
 
 import (
 	"context"
-	"errors"
+	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -15,18 +14,27 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-// newMeterProvider builds the meter provider for OTEL_METRICS_EXPORTER: `otlp` (the default) or `none`.
+// newMeterProvider builds the meter provider for OTEL_METRICS_EXPORTER: `otlp` (the default) or `none`. Any other value
+// comes from an environment that many services share, so it does not stop the service: it is reported in one line and
+// handled as `none`, because the package does not guess where the metrics should go.
 //
 // It starts the Go runtime metrics, but it does not register `runtime.NewProducer`. The producer adds
 // `go.schedule.duration`, a histogram with 163 buckets, and the views of the SDK cannot change what a producer returns.
 func newMeterProvider(
 	ctx context.Context,
+	logger *slog.Logger,
 	cfg config,
 	res *resource.Resource,
 ) (metric.MeterProvider, func(context.Context) error, error) {
-	exporter := strings.ToLower(strings.TrimSpace(os.Getenv("OTEL_METRICS_EXPORTER")))
+	value := strings.TrimSpace(os.Getenv("OTEL_METRICS_EXPORTER"))
+	exporter := strings.ToLower(value)
 	if exporter != "" && exporter != "otlp" && exporter != valueNone {
-		return nil, nil, errors.New("unsupported OTEL_METRICS_EXPORTER value " + strconv.Quote(exporter))
+		logger.Warn(
+			"opentelemetry: unsupported value of OTEL_METRICS_EXPORTER, sending no metrics",
+			slog.String("value", value),
+			slog.String("fallback", valueNone),
+		)
+		exporter = valueNone
 	}
 
 	reader := cfg.metricReader

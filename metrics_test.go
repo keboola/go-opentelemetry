@@ -122,13 +122,50 @@ func TestInit_MetricsExporterIsNotCaseSensitive(t *testing.T) {
 	}
 }
 
-func TestInit_UnsupportedMetricsExporterIsAnError(t *testing.T) {
-	t.Setenv("OTEL_METRICS_EXPORTER", "prometheus")
+// A value in the shared environment that this package does not know must not stop the service. It sends no metrics
+// then, because the package does not guess where they should go.
+//
+//nolint:paralleltest // captureStderr replaces os.Stderr of the process, and Init sets global state.
+func TestInit_UnsupportedMetricsExporterIsWarnedAboutAndSendsNoMetrics(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", " Prometheus ")
+	receiver := otlpReceiver(t, http.StatusOK)
+	stderr := captureStderr(t)
 
-	_, err := telemetry.Init(t.Context(), telemetry.WithExporter(tracetest.NewInMemoryExporter()))
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	counter, err := tel.MeterProvider().Meter("test").Int64Counter("app.requests")
+	require.NoError(t, err)
+	counter.Add(t.Context(), 1)
+	require.NoError(t, tel.Shutdown(t.Context()))
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "prometheus")
+	assert.Zero(t, receiver.count("/v1/metrics"))
+	assert.Equal(t, 1, receiver.count("/v1/traces"), "traces are not affected")
+	lines := jsonLines(t, stderr())
+	require.Len(t, lines, 1)
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Equal(t, "Prometheus", lines[0]["value"])
+	assert.Equal(t, "none", lines[0]["fallback"])
+}
+
+// The values that the package supports, and an empty one, are not reported.
+//
+//nolint:paralleltest // captureStderr replaces os.Stderr of the process, and Init sets global state.
+func TestInit_SupportedMetricsExportersAreNotWarnedAbout(t *testing.T) {
+	for _, value := range []string{"", "otlp", "none"} {
+		t.Run("OTEL_METRICS_EXPORTER="+value, func(t *testing.T) {
+			t.Setenv("OTEL_METRICS_EXPORTER", value)
+			otlpReceiver(t, http.StatusOK)
+			stderr := captureStderr(t)
+
+			tel, err := telemetry.Init(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, tel.Shutdown(t.Context()))
+
+			assert.Empty(t, jsonLines(t, stderr()))
+		})
+	}
 }
 
 func TestInit_SDKDisabled_MeterProviderMakesNoMetrics(t *testing.T) {

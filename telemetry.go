@@ -85,7 +85,7 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 		return nil, err
 	}
 
-	meterProvider, shutdownMetrics, err := newMeterProvider(ctx, cfg, res)
+	meterProvider, shutdownMetrics, err := newMeterProvider(ctx, logger, cfg, res)
 	if err != nil {
 		return nil, err
 	}
