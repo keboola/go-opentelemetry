@@ -2,6 +2,7 @@
 package teltest
 
 import (
+	"slices"
 	"testing"
 
 	telemetry "github.com/keboola/go-opentelemetry"
@@ -23,10 +24,14 @@ type Recorder struct {
 // propagator are restored, and the telemetry is shut down, when the test ends. Because Init sets the globals, tests
 // that use it must not run in parallel.
 //
+// opts are options of Init, for example telemetry.WithSpanProcessor to test the span processor of a service. The
+// recorder reads the spans and the metrics from its own exporter and reader, so telemetry.WithExporter and
+// telemetry.WithMetricReader have no effect.
+//
 // OpenTelemetry binds a tracer that was taken from the global provider before the first Init, for example in a
 // package variable, to the provider of that first Init for good. In a test, take the tracer from the global provider
 // when the code runs, or from the returned Telemetry.
-func NewRecorder(tb testing.TB) (*telemetry.Telemetry, *Recorder) {
+func NewRecorder(tb testing.TB, opts ...telemetry.Option) (*telemetry.Telemetry, *Recorder) {
 	tb.Helper()
 
 	// Init reads these variables, so the env of the test process must not change what a test sees.
@@ -40,7 +45,8 @@ func NewRecorder(tb testing.TB) (*telemetry.Telemetry, *Recorder) {
 
 	exporter := tracetest.NewInMemoryExporter()
 	reader := sdkmetric.NewManualReader()
-	tel, err := telemetry.Init(tb.Context(), telemetry.WithExporter(exporter), telemetry.WithMetricReader(reader))
+	opts = append(slices.Clone(opts), telemetry.WithExporter(exporter), telemetry.WithMetricReader(reader))
+	tel, err := telemetry.Init(tb.Context(), opts...)
 	if err != nil {
 		tb.Fatalf("telemetry init: %v", err)
 	}

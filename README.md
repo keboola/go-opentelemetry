@@ -219,6 +219,9 @@ propagator when the test ends. Tests that use it must not run in parallel, becau
 global state. It ignores `OTEL_SDK_DISABLED`, `OTEL_TRACES_SAMPLER`, `OTEL_PROPAGATORS`, `OTEL_METRICS_EXPORTER` and
 `KBC_OTEL_REDACTION` of the test process.
 
+`NewRecorder` takes the options of `Init`, for example `telemetry.WithSpanProcessor`, to test the span processor of a
+service. `WithExporter` and `WithMetricReader` have no effect, because the recorder reads from its own.
+
 OpenTelemetry binds a tracer that was taken from the global provider before the first `Init`, for example in a package
 variable, to the provider of that first `Init` for good. In a test, take the tracer when the code runs, or from the
 returned `Telemetry`.

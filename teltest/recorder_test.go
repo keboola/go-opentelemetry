@@ -1,14 +1,18 @@
 package teltest_test
 
 import (
+	"context"
 	"testing"
 
+	telemetry "github.com/keboola/go-opentelemetry"
 	"github.com/keboola/go-opentelemetry/teltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -124,4 +128,45 @@ func TestNewRecorder_KeepsTheRedactionOnWhateverTheEnvSays(t *testing.T) {
 	spans := recorder.ByName("call")
 	require.Len(t, spans, 1)
 	assert.Contains(t, spans[0].Attributes(), attribute.String("url.full", "https://example.com"))
+}
+
+// requestIDProcessor puts an attribute on every span when it starts, as a service does with the fields of a request.
+type requestIDProcessor struct{}
+
+func (requestIDProcessor) OnStart(_ context.Context, span sdktrace.ReadWriteSpan) {
+	span.SetAttributes(attribute.String("request.id", "r-1"))
+}
+func (requestIDProcessor) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (requestIDProcessor) Shutdown(context.Context) error   { return nil }
+func (requestIDProcessor) ForceFlush(context.Context) error { return nil }
+
+// A service tests its own span processor with the recorder, without a copy of the recorder.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestNewRecorder_TakesTheOptionsOfInit(t *testing.T) {
+	tel, recorder := teltest.NewRecorder(t, telemetry.WithSpanProcessor(requestIDProcessor{}))
+
+	_, first := tel.TracerProvider().Tracer("test").Start(t.Context(), "first")
+	first.End()
+	_, second := otel.Tracer("test").Start(t.Context(), "second")
+	second.End()
+
+	require.Len(t, recorder.Spans(), 2)
+	for _, span := range recorder.Spans() {
+		assert.Contains(t, span.Attributes(), attribute.String("request.id", "r-1"), span.Name())
+	}
+}
+
+// The recorder reads the spans from its own exporter, so an option that replaces the exporter must not take them away.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestNewRecorder_KeepsItsExporterWhateverTheOptionsSay(t *testing.T) {
+	other := tracetest.NewInMemoryExporter()
+	tel, recorder := teltest.NewRecorder(t, telemetry.WithExporter(other))
+
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+
+	assert.Len(t, recorder.Spans(), 1)
+	assert.Empty(t, other.GetSpans())
 }
