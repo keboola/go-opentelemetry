@@ -50,11 +50,15 @@ OTLP/HTTP with protobuf.
 |---|---|---|
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | | The resource. No process or host detector is used. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, ... | the SDK defaults | OTLP over HTTP with protobuf. Export retries are off. |
-| `OTEL_PROPAGATORS` | `b3multi,tracecontext` | Also `b3` and `none`. `tracecontext` is always applied last, so `tracestate` is kept. An unknown name, such as `baggage`, makes `Init` return an error. B3 headers are sent only for a valid span. |
+| `OTEL_PROPAGATORS` | `b3multi,tracecontext` | Also `b3` and `none`. `tracecontext` is always applied last, so `tracestate` is kept. A name that is not supported, such as `baggage` or `datadog`, is skipped with one warning. When no name is supported, the default is used. B3 headers are sent only for a valid span. |
 | `OTEL_TRACES_SAMPLER` | `always_on` | |
 | `OTEL_SDK_DISABLED` | `false` | With `true` no span or metric is made, but the propagator is still set. |
 | `OTEL_METRICS_EXPORTER` | `otlp` | Or `none`. Any other value makes `Init` return an error. |
 | `OTEL_METRIC_EXPORT_INTERVAL`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | 60 s, cumulative | The SDK defaults. |
+
+`Init` writes the warning above, and every error that the SDK reports later, such as a failed export, to stderr as one
+JSON line each, for example `{"time":"...","level":"ERROR","msg":"opentelemetry error","error":"..."}`. A service that
+logs JSON can keep parsing its stderr.
 
 ## Record an error
 
@@ -104,6 +108,41 @@ slog puts the attributes of a record in the open group, so after `logger.WithGro
 ```go
 traceID, spanID := telemetry.TraceIDs(ctx)
 logger.Info("request done", "trace_id", traceID, "span_id", spanID)
+```
+
+Read the ids when the log line is written, from the context at that point. Do not copy them into the logger, or into
+the attributes of the context, when a span starts: a span that a library or `StartUnit` makes does not pass through
+your code, so the copied ids stay the ones of the outer span.
+
+## Fields of the request on every span
+
+To put the fields of a request, such as a request id, on every span, register a span processor with
+`WithSpanProcessor`. It copies the attributes that the context carries onto the span when the span starts. It reaches
+every span of the SDK: the ones that your code starts, the ones from the global provider that libraries use, and the
+ones of `StartUnit`. The module has no helper for it, because the context attributes are the ones of your own code.
+
+```go
+// requestFields copies the attributes that the context carries onto every span, when the span starts.
+type requestFields struct {
+	attributes func(context.Context) []attribute.KeyValue
+}
+
+func (p requestFields) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
+	span.SetAttributes(p.attributes(ctx)...)
+}
+
+func (requestFields) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (requestFields) Shutdown(context.Context) error   { return nil }
+func (requestFields) ForceFlush(context.Context) error { return nil }
+```
+
+```go
+fields := requestFields{attributes: func(ctx context.Context) []attribute.KeyValue {
+	// Read the attributes of your own context here. Return nil when ctx has none.
+	return nil
+}}
+
+tel, err := telemetry.Init(context.Background(), telemetry.WithSpanProcessor(fields))
 ```
 
 ## HTTP server and client
@@ -159,9 +198,10 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
 `go.memory.allocations`, `go.memory.gc.goal`, `go.processor.limit`, `go.config.gogc`, and `go.memory.limit` when a
 memory limit is set). `go.schedule.duration` is never sent: its histogram has 163 buckets, more than some backends take.
 
-`MeterProvider` returns the provider for the metrics of the service. It is also the global one. The platform collector
-takes only the Go runtime metrics for now. Keep application metrics on your existing exporter: a metric made here is
-dropped without an error.
+`MeterProvider` returns the provider for the metrics of the service. It is also the global one, so a library that
+records metrics through the global meter, for example the instrumentation of pgx or gRPC, sends them too. The platform
+collector takes only the Go runtime metrics for now. Keep application metrics on your existing exporter: a metric
+made here, or by such a library, is dropped without an error.
 
 ```go
 counter, err := tel.MeterProvider().Meter("my-service").Int64Counter("jobs.done")

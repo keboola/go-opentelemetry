@@ -2,10 +2,13 @@ package telemetry_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -186,14 +190,152 @@ func TestInit_PropagatorNamesAreNotCaseSensitive(t *testing.T) {
 	assert.NotEmpty(t, headers.Get("X-B3-TraceId"))
 }
 
-func TestInit_UnknownPropagatorIsAnError(t *testing.T) {
-	t.Setenv("OTEL_METRICS_EXPORTER", "none")
-	t.Setenv("OTEL_PROPAGATORS", "tracecontext,baggage")
+// captureStderr redirects os.Stderr to a pipe. The returned function restores it and gives what was written.
+func captureStderr(t *testing.T) func() string {
+	t.Helper()
 
-	_, err := telemetry.Init(t.Context(), telemetry.WithExporter(tracetest.NewInMemoryExporter()))
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = writer
+	restore := sync.OnceFunc(func() { os.Stderr = original })
+	t.Cleanup(restore)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "baggage")
+	return func() string {
+		restore()
+		require.NoError(t, writer.Close())
+		out, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.NoError(t, reader.Close())
+
+		return string(out)
+	}
+}
+
+// jsonLines parses every line of the text as one JSON object.
+func jsonLines(t *testing.T, text string) []map[string]any {
+	t.Helper()
+
+	var lines []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+		if line == "" {
+			continue
+		}
+		var parsed map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &parsed), "not a JSON line: %q", line)
+		lines = append(lines, parsed)
+	}
+
+	return lines
+}
+
+// headersOfASpan returns the trace headers that the global propagator sends for a span of the provider of tel.
+func headersOfASpan(t *testing.T, tel *telemetry.Telemetry) propagation.HeaderCarrier {
+	t.Helper()
+
+	ctx, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	defer span.End()
+
+	headers := propagation.HeaderCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, headers)
+
+	return headers
+}
+
+// A value in the shared environment that this package does not know must not stop the service.
+func TestInit_UnknownPropagatorIsSkippedWithOneWarning(t *testing.T) {
+	t.Setenv("OTEL_PROPAGATORS", "tracecontext, baggage ,datadog")
+	stderr := captureStderr(t)
+
+	tel, _ := initRecording(t)
+	headers := headersOfASpan(t, tel)
+
+	assert.NotEmpty(t, headers.Get("traceparent"), "the known propagator is kept")
+	assert.Empty(t, headers.Get("X-B3-TraceId"), "the default is not added to the known ones")
+	lines := jsonLines(t, stderr())
+	require.Len(t, lines, 1)
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Equal(t, []any{"baggage", "datadog"}, lines[0]["values"])
+}
+
+// When no entry is known, the platform default keeps the traces connected. The same default is used when the variable
+// is empty.
+func TestInit_OnlyUnknownPropagatorsUseTheDefault(t *testing.T) {
+	t.Setenv("OTEL_PROPAGATORS", "datadog")
+	stderr := captureStderr(t)
+
+	tel, _ := initRecording(t)
+	headers := headersOfASpan(t, tel)
+
+	assert.NotEmpty(t, headers.Get("traceparent"))
+	assert.NotEmpty(t, headers.Get("X-B3-TraceId"))
+	lines := jsonLines(t, stderr())
+	require.Len(t, lines, 1)
+	assert.Equal(t, "WARN", lines[0]["level"])
+	assert.Equal(t, []any{"datadog"}, lines[0]["values"])
+	assert.Equal(t, "b3multi,tracecontext", lines[0]["default"])
+}
+
+// `none` is a known value: it switches propagation off, and an unknown entry next to it changes nothing.
+func TestInit_NonePropagatorStaysNone(t *testing.T) {
+	for names, warnings := range map[string]int{"none": 0, "none,baggage": 1} {
+		t.Run("OTEL_PROPAGATORS="+names, func(t *testing.T) {
+			t.Setenv("OTEL_PROPAGATORS", names)
+			stderr := captureStderr(t)
+
+			tel, _ := initRecording(t)
+			headers := headersOfASpan(t, tel)
+
+			assert.Empty(t, headers)
+			assert.Len(t, jsonLines(t, stderr()), warnings)
+		})
+	}
+}
+
+func TestInit_EmptyPropagatorEntriesAreIgnoredWithoutAWarning(t *testing.T) {
+	t.Setenv("OTEL_PROPAGATORS", "tracecontext, ,")
+	stderr := captureStderr(t)
+
+	tel, _ := initRecording(t)
+	headers := headersOfASpan(t, tel)
+
+	assert.NotEmpty(t, headers.Get("traceparent"))
+	assert.Empty(t, jsonLines(t, stderr()))
+}
+
+// The services log JSON, and their end-to-end tests parse stderr as JSON. The SDK reports its errors, such as a
+// failed export, to the global error handler, and its default is a plain text line.
+//
+//nolint:paralleltest // captureStderr replaces os.Stderr of the process, and Init sets global state.
+func TestInit_SDKErrorsGoToStderrAsOneJSONLine(t *testing.T) {
+	stderr := captureStderr(t)
+	initRecording(t)
+
+	otel.Handle(errors.New("export failed"))
+
+	lines := jsonLines(t, stderr())
+	require.Len(t, lines, 1)
+	assert.Equal(t, "ERROR", lines[0]["level"])
+	assert.NotEmpty(t, lines[0]["msg"])
+	assert.Equal(t, "export failed", lines[0]["error"])
+}
+
+//nolint:paralleltest // captureStderr replaces os.Stderr of the process, and Init sets global state.
+func TestInit_AFailedExportIsLoggedAsJSON(t *testing.T) {
+	otlpReceiver(t, http.StatusServiceUnavailable)
+	stderr := captureStderr(t)
+	tel, err := telemetry.Init(t.Context())
+	require.NoError(t, err)
+
+	_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	_ = tel.Shutdown(t.Context())
+
+	lines := jsonLines(t, stderr())
+	require.NotEmpty(t, lines, "the failed export must be reported")
+	for _, line := range lines {
+		assert.Equal(t, "ERROR", line["level"])
+	}
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
@@ -283,6 +425,50 @@ func TestInit_WithSpanProcessor(t *testing.T) {
 	span.End()
 
 	assert.Equal(t, int32(1), processor.started.Load())
+}
+
+type requestIDKey struct{}
+
+// The recipe of the README: a span processor copies the attributes of the context onto every span at its start. It
+// reaches the spans of the global provider, of the returned provider and of StartUnit, which is what a wrapper around
+// one of the providers does not.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRecipe_SpanProcessorCopiesTheAttributesOfTheContextOnEverySpan(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	exporter := tracetest.NewInMemoryExporter()
+	fields := requestFields{attributes: func(ctx context.Context) []attribute.KeyValue {
+		id, ok := ctx.Value(requestIDKey{}).(string)
+		if !ok {
+			return nil
+		}
+
+		return []attribute.KeyValue{attribute.String("request.id", id)}
+	}}
+	tel, err := telemetry.Init(t.Context(), telemetry.WithExporter(exporter), telemetry.WithSpanProcessor(fields))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tel.Shutdown(t.Context()) })
+
+	ctx := context.WithValue(t.Context(), requestIDKey{}, "r-1")
+	_, global := otel.Tracer("test").Start(ctx, "global")
+	global.End()
+	_, returned := tel.TracerProvider().Tracer("test").Start(ctx, "returned")
+	returned.End()
+	_, end := telemetry.StartUnit(ctx, "unit")
+	end(&err)
+	_, without := tel.TracerProvider().Tracer("test").Start(t.Context(), "without")
+	without.End()
+
+	requestIDs := map[string]string{}
+	for _, span := range exporter.GetSpans() {
+		requestIDs[span.Name] = ""
+		for _, kv := range span.Attributes {
+			if kv.Key == "request.id" {
+				requestIDs[span.Name] = kv.Value.AsString()
+			}
+		}
+	}
+	assert.Equal(t, map[string]string{"global": "r-1", "returned": "r-1", "unit": "r-1", "without": ""}, requestIDs)
 }
 
 // receiver is a collector stand-in: it counts the exports it gets per path and answers with a fixed status.

@@ -69,10 +69,11 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 		opt(&cfg)
 	}
 
-	propagator, err := newPropagator(os.Getenv("OTEL_PROPAGATORS"))
-	if err != nil {
-		return nil, err
-	}
+	logger := newLogger()
+	setErrorHandler(logger)
+
+	propagator, unknown, defaulted := newPropagator(os.Getenv("OTEL_PROPAGATORS"))
+	warnAboutPropagators(logger, unknown, defaulted)
 	otel.SetTextMapPropagator(propagator)
 
 	if strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true") {

@@ -12,6 +12,7 @@ import (
 
 	telemetry "github.com/keboola/go-opentelemetry"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -92,6 +93,35 @@ func ExampleStartUnit() {
 }
 
 func doWork(context.Context) error { return nil }
+
+// requestFields copies the attributes that the context carries onto every span, when the span starts.
+type requestFields struct {
+	attributes func(context.Context) []attribute.KeyValue
+}
+
+func (p requestFields) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
+	span.SetAttributes(p.attributes(ctx)...)
+}
+
+func (requestFields) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (requestFields) Shutdown(context.Context) error   { return nil }
+func (requestFields) ForceFlush(context.Context) error { return nil }
+
+// WithSpanProcessor has no Output comment on purpose: it is compiled, but not run, because Init would connect to a
+// collector.
+func ExampleWithSpanProcessor() {
+	fields := requestFields{attributes: func(ctx context.Context) []attribute.KeyValue {
+		// Read the attributes of your own context here. Return nil when ctx has none.
+		return nil
+	}}
+
+	tel, err := telemetry.Init(context.Background(), telemetry.WithSpanProcessor(fields))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	defer func() { _ = tel.Shutdown(context.Background()) }()
+}
 
 func ExampleSlogHandler() {
 	var out bytes.Buffer
