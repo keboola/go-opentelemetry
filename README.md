@@ -191,8 +191,9 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   `http.url`, `url.original`, `url.query` and `http.target` keep the path, and lose user info and the value of every
   secret query key (`token`, `code`, `state`, `sig`, `password`, `assertion`, `ticket`, `*key`, `*session` and similar).
   The names follow the PHP [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a
-  value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys, down to three levels. A value is
-  decoded once, so a URL that is encoded twice is not looked into.
+  value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps;
+  each nested query and each extra `=` in a chain is one step; deeper parts stay as they are. A value is decoded once,
+  so a URL that is encoded twice is not looked into.
   `RedactURL(url)` and `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for an
   access log line.
 - In the name, the status description, the events, the links and every other string value of a span, a URL is cut to

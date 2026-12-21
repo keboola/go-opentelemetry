@@ -246,6 +246,31 @@ func TestRedactRequestURL_LooksIntoANestedValueThreeLevelsDeep(t *testing.T) {
 	}
 }
 
+// The depth limit is part of the rule: a value is followed down three steps. Each nested query and each extra `=` in a
+// chain is one step, and the parts below the third step stay as they are.
+func TestRedactRequestURL_DepthLimitCountsEachEqualsSignOfAChain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ name, url, want string }{
+		{
+			"a chain of three steps is followed",
+			"/cb?a=b=c=d?token=SECRET",
+			"/cb?a=b=c=d?token=[redacted]",
+		},
+		{
+			"the part below the third step of a chain stays as it is",
+			"/cb?a=b=c=d=e?token=SECRET",
+			"/cb?a=b=c=d=e?token=SECRET",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, redactRequestURL(tt.url))
+		})
+	}
+}
+
 // The bound is loose on purpose: a URL of 32 KB with a nested pair in every value took from two to thirty seconds when
 // the nesting had no limit, and it takes a few milliseconds with the limit.
 func TestRedactRequestURL_DeepNestingIsCheap(t *testing.T) {
