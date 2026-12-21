@@ -211,6 +211,22 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%20folder%3Ftoken%3DSECRET-CANARY",
 			"/cb?rd=/app?next=https://a.test folder?token=[redacted]",
 		},
+		{"a question mark in a secret key, at the top level", "/cb?access_token?type=SECRET-CANARY", "/cb?access_token?type=[redacted]"},
+		{
+			"a question mark in a secret key, after another pair",
+			"/cb?a=1&access_token?type=SECRET-CANARY",
+			"/cb?a=1&access_token?type=[redacted]",
+		},
+		{
+			"a question mark in a secret key, in a value",
+			"/cb?x=/y?access_token?type=SECRET-CANARY",
+			"/cb?x=/y?access_token?type=[redacted]",
+		},
+		{"a secret name before a question mark in a key", "/cb?/app?code=SECRET&page=2", "/cb?/app?code=[redacted]&page=2"},
+		{"a secret name after a question mark in a key", "/cb?next?code=SECRET", "/cb?next?code=[redacted]"},
+		{"a question mark at the end of a secret key", "/cb?password?=SECRET-CANARY", "/cb?password?=[redacted]"},
+		{"a secret word in the path of a relative URL, encoded", "/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2", "/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2"},
+		{"a secret word in the path of a relative URL", "/cb?rd=/token?page=2", "/cb?rd=/token?page=2"},
 		{
 			"a value that starts with a scheme is cut to the host",
 			"/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET",

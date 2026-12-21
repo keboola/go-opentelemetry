@@ -135,6 +135,29 @@ func TestRedaction_OwnRequestURLWithASpaceInAURLOfAValue(t *testing.T) {
 	}
 }
 
+// A question mark inside a key does not hide the name before it.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_OwnRequestURLWithAQuestionMarkInAKey(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(
+					attribute.String("http.target", "/cb?access_token?type=SECRET-CANARY"),
+					attribute.String("url.query", "access_token?type=SECRET-CANARY"),
+				)
+			})
+
+			target, _ := attrValue(span, "http.target")
+			assert.Equal(t, "/cb?access_token?type=[redacted]", target.AsString())
+			query, _ := attrValue(span, "url.query")
+			assert.Equal(t, "access_token?type=[redacted]", query.AsString())
+		})
+	}
+}
+
 // A URL in an attribute of a span link is a text, as in an attribute of the span.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
