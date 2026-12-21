@@ -147,6 +147,16 @@ func TestRedactRequestURL(t *testing.T) {
 		},
 		{"the path is not a query", "/a&token=SECRET/x", "/a&token=SECRET/x"},
 		{
+			"a relative URL with a scheme in a later pair, encoded",
+			"/cb?rd=%2Fapp%3Ftoken%3DSECRET%26next%3Dhttps%3A%2F%2Fa.test",
+			"/cb?rd=/app?token=[redacted]&next=https://a.test",
+		},
+		{
+			"a relative URL with a scheme in a later pair, raw",
+			"/cb?rd=/app?token=SECRET;next=https://a.test",
+			"/cb?rd=/app?token=[redacted]",
+		},
+		{
 			"a value that starts with a scheme is cut to the host",
 			"/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET",
 			"/cb?rd=https://a.test",

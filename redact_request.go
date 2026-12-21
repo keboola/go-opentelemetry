@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	userInfo  = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
-	queryPair = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
-	bracket   = regexp.MustCompile(`[\[\]]+`)
+	userInfo    = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
+	queryPair   = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
+	bracket     = regexp.MustCompile(`[\[\]]+`)
+	schemeStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
 // ownRequestURL tells whether a span of this kind holds the URL of a request that the service received.
@@ -90,16 +91,36 @@ func redactNestedRequestURL(url string, depth int) string {
 		key, value := groups[2], groups[3]
 		if isSecretKey(key) {
 			value = redactedValue
-		} else if decoded := rawURLDecode(value); strings.Contains(decoded, "://") {
-			value = redactInText(decoded)
-		} else if depth > 0 && strings.ContainsAny(decoded, "?#") {
-			if nested := redactNestedRequestURL(decoded, depth-1); nested != decoded {
-				value = nested
-			}
+		} else {
+			value = redactValue(value, depth)
 		}
 
 		return groups[1] + key + "=" + value
 	})
+}
+
+// redactValue treats the value of a query pair as a relative URL when it has a `?` or `#` and does not start with a
+// scheme, and as a text when it holds a `://`. A relative URL goes through the pairs first, so a secret before a URL in
+// it does not stay.
+func redactValue(value string, depth int) string {
+	decoded := rawURLDecode(value)
+	hasScheme := strings.Contains(decoded, "://")
+	if depth > 0 && strings.ContainsAny(decoded, "?#") && !schemeStart.MatchString(decoded) {
+		nested := redactNestedRequestURL(decoded, depth-1)
+		if hasScheme {
+			return redactInText(nested)
+		}
+		if nested != decoded {
+			return nested
+		}
+
+		return value
+	}
+	if hasScheme {
+		return redactInText(decoded)
+	}
+
+	return value
 }
 
 func redactQuery(query string) string {
