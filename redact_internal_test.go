@@ -147,6 +147,16 @@ func TestRedactRequestURL(t *testing.T) {
 		},
 		{"the path is not a query", "/a&token=SECRET/x", "/a&token=SECRET/x"},
 		{
+			"a query string without a question mark in a value, encoded",
+			"/cb?next=a%26token%3DSECRET&page=2",
+			"/cb?next=a&token=[redacted]&page=2",
+		},
+		{
+			"a query string without a question mark in a value, a harmless pair stays",
+			"/cb?next=a%26page%3D2",
+			"/cb?next=a%26page%3D2",
+		},
+		{
 			"a relative URL with a scheme in a later pair, encoded",
 			"/cb?rd=%2Fapp%3Ftoken%3DSECRET%26next%3Dhttps%3A%2F%2Fa.test",
 			"/cb?rd=/app?token=[redacted]&next=https://a.test",

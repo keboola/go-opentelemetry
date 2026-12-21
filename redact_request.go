@@ -99,14 +99,19 @@ func redactNestedRequestURL(url string, depth int) string {
 	})
 }
 
-// redactValue treats the value of a query pair as a relative URL when it has a `?` or `#` and does not start with a
-// scheme, and as a text when it holds a `://`. A relative URL goes through the pairs first, so a secret before a URL in
-// it does not stay.
+// redactValue treats the value of a query pair as a relative URL when it has a `?` or `#`, as a query string when it
+// has only a `&`, and as a text when it holds a `://`. A value that starts with a scheme is a text. A relative URL goes
+// through the pairs first, so a secret before a URL in it does not stay.
 func redactValue(value string, depth int) string {
 	decoded := rawURLDecode(value)
 	hasScheme := strings.Contains(decoded, "://")
-	if depth > 0 && strings.ContainsAny(decoded, "?#") && !schemeStart.MatchString(decoded) {
-		nested := redactNestedRequestURL(decoded, depth-1)
+	if depth > 0 && strings.ContainsAny(decoded, "?#&") && !schemeStart.MatchString(decoded) {
+		var nested string
+		if strings.ContainsAny(decoded, "?#") {
+			nested = redactNestedRequestURL(decoded, depth-1)
+		} else {
+			nested = strings.TrimPrefix(redactNestedRequestURL("?"+decoded, depth-1), "?")
+		}
 		if hasScheme {
 			return redactInText(nested)
 		}
