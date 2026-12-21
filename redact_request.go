@@ -56,10 +56,18 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 	return kv
 }
 
+// maxNestedURLDepth is how many levels of relative URLs inside values are looked into. Every level costs one more pass
+// over the URL, and without a limit the cost of a long URL grows with the square of its length or more.
+const maxNestedURLDepth = 3
+
 // redactRequestURL removes the user info of a URL, and the value of every secret query key. A URL in a value stays as
-// scheme, host and port, and a relative URL in a value loses the values of its own secret query keys. A value is decoded
-// once, so a relative URL that is encoded twice is not looked into.
+// scheme, host and port, and a relative URL in a value loses the values of its own secret query keys, down to
+// maxNestedURLDepth levels. A value is decoded once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
+	return redactNestedRequestURL(url, maxNestedURLDepth)
+}
+
+func redactNestedRequestURL(url string, depth int) string {
 	url = userInfo.ReplaceAllString(url, "$1")
 
 	return queryPair.ReplaceAllStringFunc(url, func(match string) string {
@@ -69,8 +77,8 @@ func redactRequestURL(url string) string {
 			value = redactedValue
 		} else if decoded := rawURLDecode(value); strings.Contains(decoded, "://") {
 			value = redactInText(decoded)
-		} else if strings.ContainsAny(decoded, "?#&") {
-			if nested := redactRequestURL(decoded); nested != decoded {
+		} else if depth > 0 && strings.ContainsAny(decoded, "?#&") {
+			if nested := redactNestedRequestURL(decoded, depth-1); nested != decoded {
 				value = nested
 			}
 		}

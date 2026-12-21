@@ -188,8 +188,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   `http.url`, `url.original`, `url.query` and `http.target` keep the path, and lose user info and the value of every
   secret query key (`token`, `code`, `state`, `sig`, `password`, `assertion`, `ticket`, `*key`, `*session` and similar).
   The names follow the PHP [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a
-  value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is decoded once, so a URL
-  that is encoded twice is not looked into.
+  value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys, down to three levels. A value is
+  decoded once, so a URL that is encoded twice is not looked into.
 - In the name, the status description, the events and every other string value of a span, a URL is cut to
   `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
   limit: a quoted URL that holds a bare quote character ends at that quote, and the text after it is not cut.

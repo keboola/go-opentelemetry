@@ -2,7 +2,9 @@ package telemetry
 
 import (
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -146,6 +148,51 @@ func TestRedactRequestURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tt.want, redactRequestURL(tt.url))
+		})
+	}
+}
+
+// A relative URL in a value is looked into three levels deep, so the cost of a URL grows with its length, not with the
+// square or the cube of it.
+func TestRedactRequestURL_LooksIntoANestedValueThreeLevelsDeep(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ name, url, want string }{
+		{
+			"three levels of keys before the secret key",
+			"/cb?a=/x?b=/y?c=/z?token=SECRET",
+			"/cb?a=/x?b=/y?c=/z?token=[redacted]",
+		},
+		{
+			"four levels of keys before the secret key stay as they are",
+			"/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET",
+			"/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, redactRequestURL(tt.url))
+		})
+	}
+}
+
+// The bound is loose on purpose: a URL of 32 KB with a nested pair in every value took from two to thirty seconds when
+// the nesting had no limit, and it takes a few milliseconds with the limit.
+func TestRedactRequestURL_DeepNestingIsCheap(t *testing.T) {
+	t.Parallel()
+
+	for name, url := range map[string]string{
+		"raw":     "/cb" + strings.Repeat("?a=", 32<<10/len("?a=")),
+		"encoded": "/cb?r=" + strings.Repeat("%3Fa%3D", 32<<10/len("%3Fa%3D")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			start := time.Now()
+			redactRequestURL(url)
+
+			assert.Less(t, time.Since(start), time.Second)
 		})
 	}
 }
