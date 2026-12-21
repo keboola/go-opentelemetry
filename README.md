@@ -164,7 +164,8 @@ handler := telhttp.Handler(mux, telhttp.WithExcludedPaths("/health-check"))
   trusted: the span is a new root and links to the span of the caller.
 - A panic of the handler sets the status ERROR, and the panic goes on.
 
-For another router, call `telhttp.SetRoute` after the routing. It names the span `METHOD route` and sets `http.route`.
+For another router, call `telhttp.SetRoute` after the routing. It names the SERVER span `METHOD route` and sets
+`http.route`, also when a middleware between `Handler` and the router started a span of its own.
 
 ```go
 telhttp.SetRoute(r.Context(), "/items/{id}")
