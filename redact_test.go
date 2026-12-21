@@ -111,6 +111,42 @@ func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 	}
 }
 
+// A URL in an attribute of a span link is a text, as in an attribute of the span.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_URLInAnAttributeOfASpanLink(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	linked := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    trace.TraceID{1},
+		SpanID:     trace.SpanID{2},
+		TraceFlags: trace.FlagsSampled,
+	})
+	for _, kind := range []trace.SpanKind{trace.SpanKindClient, trace.SpanKindServer, trace.SpanKindInternal} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.AddLink(trace.Link{
+					SpanContext: linked,
+					Attributes: []attribute.KeyValue{
+						attribute.String("url.full", "https://h.example.com/p?token=SECRET"),
+						attribute.StringSlice("urls", []string{"https://a.example.com/x?code=S", "plain"}),
+						attribute.Int("count", 3),
+					},
+				})
+			})
+
+			require.Len(t, span.Links(), 1)
+			link := span.Links()[0]
+			assert.Equal(t, linked.TraceID(), link.SpanContext.TraceID())
+			assert.ElementsMatch(t, []attribute.KeyValue{
+				attribute.String("url.full", "https://h.example.com"),
+				attribute.StringSlice("urls", []string{"https://a.example.com", "plain"}),
+				attribute.Int("count", 3),
+			}, link.Attributes)
+		})
+	}
+}
+
 // An ampersand in the path is not the start of a query pair.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.

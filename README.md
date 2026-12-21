@@ -193,7 +193,7 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   decoded once, so a URL that is encoded twice is not looked into.
   `RedactURL(url)` and `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for an
   access log line.
-- In the name, the status description, the events and every other string value of a span, a URL is cut to
+- In the name, the status description, the events, the links and every other string value of a span, a URL is cut to
   `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
   limit: a quoted URL that holds a bare quote character ends at that quote, and the text after it is not cut.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
