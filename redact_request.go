@@ -119,6 +119,10 @@ func redactValue(value string, depth int) string {
 		return value
 	}
 	if hasScheme {
+		if depth > 0 {
+			return redactPairs(redactInText(decoded), depth-1)
+		}
+
 		return redactInText(decoded)
 	}
 

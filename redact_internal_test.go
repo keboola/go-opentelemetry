@@ -202,6 +202,16 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?msg=see https://h.test please",
 		},
 		{
+			"a secret query after a %20 in a URL of a relative URL",
+			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY",
+			"/cb?rd=/app?next=https://a.test folder?token=[redacted]",
+		},
+		{
+			"a secret query after a space in a URL of a relative URL",
+			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%20folder%3Ftoken%3DSECRET-CANARY",
+			"/cb?rd=/app?next=https://a.test folder?token=[redacted]",
+		},
+		{
 			"a value that starts with a scheme is cut to the host",
 			"/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET",
 			"/cb?rd=https://a.test",

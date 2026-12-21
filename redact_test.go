@@ -111,6 +111,30 @@ func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 	}
 }
 
+// The remainder of a URL after a space in a value still loses its secret query values.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_OwnRequestURLWithASpaceInAURLOfAValue(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	rd := "%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY"
+	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(
+					attribute.String("http.target", "/cb?rd="+rd),
+					attribute.String("url.query", "rd="+rd),
+				)
+			})
+
+			target, _ := attrValue(span, "http.target")
+			assert.Equal(t, "/cb?rd=/app?next=https://a.test folder?token=[redacted]", target.AsString())
+			query, _ := attrValue(span, "url.query")
+			assert.Equal(t, "rd=/app?next=https://a.test folder?token=[redacted]", query.AsString())
+		})
+	}
+}
+
 // A URL in an attribute of a span link is a text, as in an attribute of the span.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
