@@ -202,9 +202,24 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?msg=see https://h.test please",
 		},
 		{
-			"a secret query after a %20 in a URL of a relative URL",
+			"a URL of a relative URL with a %20 in its path is cut to the host",
 			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY",
-			"/cb?rd=/app?next=https://a.test folder?token=[redacted]",
+			"/cb?rd=/app?next=https://a.test",
+		},
+		{
+			"a URL of a relative URL with a JSON state is cut to the host",
+			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fidp.test%2Fauth%3Fstate%3D%257B%2522csrf%2522%253A%2522TAIL%2522%257D",
+			"/cb?rd=/app?next=https://idp.test",
+		},
+		{
+			"a URL of a relative URL with a space in a password is cut to the host",
+			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fcb%3Fpassword%3Dmy%2520TAIL",
+			"/cb?rd=/app?next=https://a.test",
+		},
+		{
+			"a URL of a relative URL with a space in its user info is cut to the host",
+			"/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fu%3Amy%2520TAIL%40a.test%2Fcb",
+			"/cb?rd=/app?next=https://a.test",
 		},
 		{
 			"a secret query after a space in a URL of a relative URL",

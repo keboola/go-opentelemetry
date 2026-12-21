@@ -102,10 +102,15 @@ func redactPairs(text string, depth int) string {
 }
 
 // redactValue treats the value of a query pair as a query string, or as a path with a query string when it starts with
-// `/`, when it has a `?`, `#` or `&`, and as a text when it holds a `://`. A value that starts with a scheme is a text.
-// A value goes through the pairs first, so a secret before a URL in it does not stay. The path of a value is not a key,
-// so a word such as `token` in it hides nothing.
+// `/`, when it has a `?`, `#` or `&`, and as a text when it holds a `://`. A value that starts with a scheme is a text,
+// and is cut to its host before it is decoded: after the decoding, a space or a quote in a secret would end the cut and
+// leave the rest of the secret. A value goes through the pairs first, so a secret before a URL in it does not stay. The
+// path of a value is not a key, so a word such as `token` in it hides nothing.
 func redactValue(value string, depth int) string {
+	if schemeStart.MatchString(value) {
+		value = redactInText(value)
+	}
+
 	decoded := rawURLDecode(value)
 	hasScheme := strings.Contains(decoded, "://")
 	if depth > 0 && strings.ContainsAny(decoded, "?#&") && !schemeStart.MatchString(decoded) {
