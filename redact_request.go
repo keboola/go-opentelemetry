@@ -56,6 +56,12 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 	return kv
 }
 
+// RedactURL is the rule for the URL of a request that a service received, as a function of a string, for example for
+// an access log line. It keeps the path, and removes the user info and the value of every secret query key.
+func RedactURL(url string) string {
+	return redactRequestURL(url)
+}
+
 // maxNestedURLDepth is how many levels of relative URLs inside values are looked into. Every level costs one more pass
 // over the URL, and without a limit the cost of a long URL grows with the square of its length or more.
 const maxNestedURLDepth = 3

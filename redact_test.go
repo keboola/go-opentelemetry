@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	telemetry "github.com/keboola/go-opentelemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -192,4 +193,16 @@ func TestRedaction_OffKeepsEverything(t *testing.T) {
 	full, _ := attrValue(span, "url.full")
 	assert.Equal(t, secretURL, full.AsString())
 	assert.Equal(t, "failed "+secretURL, span.Status().Description)
+}
+
+func TestRedactURL_MasksSecretQueryValuesAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(
+		t,
+		"https://api.example.com:8443/v1/items?limit=10&token=[redacted]&filter=a",
+		telemetry.RedactURL("https://user:pw@api.example.com:8443/v1/items?limit=10&token=secret&filter=a"),
+	)
+	assert.Equal(t, "/cb?code=[redacted]&page=2", telemetry.RedactURL("/cb?code=secret&page=2"))
+	assert.Equal(t, "/v1/items", telemetry.RedactURL("/v1/items"))
 }
