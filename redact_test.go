@@ -111,6 +111,29 @@ func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 	}
 }
 
+// An ampersand in the path is not the start of a query pair.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_OwnRequestURLWithAnAmpersandInThePath(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(
+					attribute.String("http.target", "/a&b?code=SECRET1&page=2"),
+					attribute.String("url.full", "https://api.example.com/a&b?code=SECRET2"),
+				)
+			})
+
+			target, _ := attrValue(span, "http.target")
+			assert.Equal(t, "/a&b?code=[redacted]&page=2", target.AsString())
+			full, _ := attrValue(span, "url.full")
+			assert.Equal(t, "https://api.example.com/a&b?code=[redacted]", full.AsString())
+		})
+	}
+}
+
 // A URL in any other string attribute is a text, as in the PHP bundle.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
@@ -205,4 +228,5 @@ func TestRedactURL_MasksSecretQueryValuesAndKeepsTheRest(t *testing.T) {
 	)
 	assert.Equal(t, "/cb?code=[redacted]&page=2", telemetry.RedactURL("/cb?code=secret&page=2"))
 	assert.Equal(t, "/v1/items", telemetry.RedactURL("/v1/items"))
+	assert.Equal(t, "/a&b?code=[redacted]", telemetry.RedactURL("/a&b?code=SECRET"))
 }

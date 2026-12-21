@@ -137,6 +137,20 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?rd=%2Fapp%3Fpage%3D2&a=1",
 		},
 		{"a question mark in a value stays as it is", "/cb?q=what%3F&a=1", "/cb?q=what%3F&a=1"},
+		{"an ampersand in the path, secret first value", "/a&b?code=SECRET", "/a&b?code=[redacted]"},
+		{"an ampersand in the path, more pairs", "/a&b=1?code=SECRET&page=2", "/a&b=1?code=[redacted]&page=2"},
+		{"an ampersand in the path, fragment", "/a&b#access_token=SECRET", "/a&b#access_token=[redacted]"},
+		{
+			"an ampersand in the path of an absolute URL",
+			"https://u:pw@h.test/a&b?code=SECRET",
+			"https://h.test/a&b?code=[redacted]",
+		},
+		{"the path is not a query", "/a&token=SECRET/x", "/a&token=SECRET/x"},
+		{
+			"a value that starts with a scheme is cut to the host",
+			"/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET",
+			"/cb?rd=https://a.test",
+		},
 		// A value is decoded once, so a double encoded relative URL is not looked into.
 		{
 			"a double encoded relative URL in a value stays as it is",

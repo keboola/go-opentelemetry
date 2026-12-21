@@ -80,15 +80,19 @@ func redactRequestURL(url string) string {
 
 func redactNestedRequestURL(url string, depth int) string {
 	url = userInfo.ReplaceAllString(url, "$1")
+	start := strings.IndexAny(url, "?#")
+	if start < 0 {
+		return url
+	}
 
-	return queryPair.ReplaceAllStringFunc(url, func(match string) string {
+	return url[:start] + queryPair.ReplaceAllStringFunc(url[start:], func(match string) string {
 		groups := queryPair.FindStringSubmatch(match)
 		key, value := groups[2], groups[3]
 		if isSecretKey(key) {
 			value = redactedValue
 		} else if decoded := rawURLDecode(value); strings.Contains(decoded, "://") {
 			value = redactInText(decoded)
-		} else if depth > 0 && strings.ContainsAny(decoded, "?#&") {
+		} else if depth > 0 && strings.ContainsAny(decoded, "?#") {
 			if nested := redactNestedRequestURL(decoded, depth-1); nested != decoded {
 				value = nested
 			}
