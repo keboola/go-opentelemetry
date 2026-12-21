@@ -56,9 +56,11 @@ OTLP/HTTP with protobuf.
 | `OTEL_METRICS_EXPORTER` | `otlp` | Or `none`. Any other value, such as `prometheus`, is reported in one warning and handled as `none`: no metrics are sent. |
 | `OTEL_METRIC_EXPORT_INTERVAL`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | 60 s, cumulative | The SDK defaults. |
 
-`Init` writes the warning above, and every error that the SDK reports later, such as a failed export, to stderr as one
-JSON line each, for example `{"time":"...","level":"ERROR","msg":"opentelemetry error","error":"..."}`. A service that
-logs JSON can keep parsing its stderr.
+`Init` writes the warning above, and every error that the SDK hands to the OTel error handler later, such as a failed
+export, to stderr as one JSON line each, for example
+`{"time":"...","level":"ERROR","msg":"opentelemetry error","error":"..."}`. The diagnostic messages that the SDK writes
+through the global logr logger, for example for a bad `OTEL_EXPORTER_OTLP_HEADERS`, stay plain text on stderr. Call
+`otel.SetLogger` with a logr logger of your own to change that.
 
 ## Record an error
 
