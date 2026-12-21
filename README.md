@@ -60,7 +60,7 @@ OTLP/HTTP with protobuf.
 export, to stderr as one JSON line each, for example
 `{"time":"...","level":"ERROR","msg":"opentelemetry error","error":"..."}`. The diagnostic messages that the SDK writes
 through the global logr logger, for example for a bad `OTEL_EXPORTER_OTLP_HEADERS`, stay plain text on stderr. Call
-`otel.SetLogger` with a logr logger of your own to change that.
+`otel.SetLogger` with a logr logger of your own before `Init` to change that.
 
 ## Record an error
 
