@@ -194,7 +194,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps;
   each nested query and each extra `=` in a chain is one step; deeper parts stay as they are. Each step decodes the
   rest of the value once more, so a URL that is encoded more times than the steps are is not looked into. A key is split
-  at `?`, and a word before a `?` counts as a key, unless the value starts with `/`.
+  at `?`, and a word before a `?` counts as a key, unless the value starts with `/`. The text rule stops at a space or a
+  quote, so the end of a secret that holds one can stay when the inner URL is not encoded on its own level.
   `RedactURL(url)` and `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for
   an access log line.
 - In the name, the status description, the events, the links and every other string value of a span, a URL is cut to
