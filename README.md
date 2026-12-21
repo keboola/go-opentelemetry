@@ -193,8 +193,10 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   The names follow the PHP [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a
   value, such as `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps;
   each nested query and each extra `=` in a chain is one step; deeper parts stay as they are. Each step decodes the
-  rest of the value once more, so a URL that is encoded more times than the steps are is not looked into.  `RedactURL(url)` and `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for an
-  access log line.
+  rest of the value once more, so a URL that is encoded more times than the steps are is not looked into. A key is split
+  at `?`, and a word before a `?` counts as a key, unless the value starts with `/`.
+  `RedactURL(url)` and `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for
+  an access log line.
 - In the name, the status description, the events, the links and every other string value of a span, a URL is cut to
   `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
   limit: a quoted URL that holds a bare quote character ends at that quote, and the text after it is not cut.
