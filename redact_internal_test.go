@@ -197,6 +197,11 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?rd=/app?token=[redacted]",
 		},
 		{
+			"a URL with a query in a text value is cut to the host",
+			"/cb?msg=see%20https%3A%2F%2Fh.test%2Fdoc%3Fpage%3D2%20please",
+			"/cb?msg=see https://h.test please",
+		},
+		{
 			"a value that starts with a scheme is cut to the host",
 			"/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET",
 			"/cb?rd=https://a.test",
