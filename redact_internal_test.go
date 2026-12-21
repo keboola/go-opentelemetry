@@ -152,6 +152,36 @@ func TestRedactRequestURL(t *testing.T) {
 			"/cb?next=a&token=[redacted]&page=2",
 		},
 		{
+			"a query string in a value, with a later question mark",
+			"/cb?filter=a%26token%3DSECRET%26next%3D%2Fx%3Fy%3D1",
+			"/cb?filter=a&token=[redacted]&next=/x?y=1",
+		},
+		{
+			"a query string in a value, with a later fragment",
+			"/cb?f=x%26token%3DSECRET%23frag",
+			"/cb?f=x&token=[redacted]#frag",
+		},
+		{
+			"a query string in a value, ending with a question mark",
+			"https://h.test/a?b=c%26token%3DSECRET%3Fz",
+			"https://h.test/a?b=c&token=[redacted]",
+		},
+		{
+			"a relative URL with a query string in its path, in a value",
+			"/cb?state=ok&rd=%2Fapp%26token%3DSECRET%3Fpage%3D2",
+			"/cb?state=[redacted]&rd=/app&token=[redacted]",
+		},
+		{
+			"the first pair of a query string in a value",
+			"/cb?q=state%3Dopen%26page%3D2",
+			"/cb?q=state=[redacted]&page=2",
+		},
+		{
+			"the first pair of a query string in a value, with a later question mark",
+			"/cb?q=token%3DSECRET%3Fx%3D1",
+			"/cb?q=token=[redacted]",
+		},
+		{
 			"a query string without a question mark in a value, a harmless pair stays",
 			"/cb?next=a%26page%3D2",
 			"/cb?next=a%26page%3D2",
@@ -229,6 +259,16 @@ func TestRedactRequestURL_DeepNestingIsCheap(t *testing.T) {
 			assert.Less(t, time.Since(start), time.Second)
 		})
 	}
+}
+
+func TestRedactQuery_LooksIntoAQueryStringInAValueWithALaterQuestionMark(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(
+		t,
+		"filter=a&token=[redacted]&next=/x?y=1",
+		redactQuery("filter=a%26token%3DSECRET%26next%3D%2Fx%3Fy%3D1"),
+	)
 }
 
 func TestRedactQuery_HidesTheValueOfASecretKey(t *testing.T) {

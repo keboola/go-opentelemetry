@@ -11,7 +11,7 @@ import (
 
 var (
 	userInfo    = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
-	queryPair   = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
+	queryPair   = regexp.MustCompile(`([?&#])([^=&#?]*)=([^&#]*)`)
 	bracket     = regexp.MustCompile(`[\[\]]+`)
 	schemeStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
@@ -76,17 +76,19 @@ const maxNestedURLDepth = 3
 // scheme, host and port, and a relative URL in a value loses the values of its own secret query keys, down to
 // maxNestedURLDepth levels. A value is decoded once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
-	return redactNestedRequestURL(url, maxNestedURLDepth)
-}
-
-func redactNestedRequestURL(url string, depth int) string {
 	url = userInfo.ReplaceAllString(url, "$1")
 	start := strings.IndexAny(url, "?#")
 	if start < 0 {
 		return url
 	}
 
-	return url[:start] + queryPair.ReplaceAllStringFunc(url[start:], func(match string) string {
+	return url[:start] + redactPairs(url[start:], maxNestedURLDepth)
+}
+
+// redactPairs masks the values of the secret keys in the query pairs of text, and looks into the other values for
+// depth more levels. A key does not hold a `?`, so a pair that follows a `?` of a value is found.
+func redactPairs(text string, depth int) string {
+	return queryPair.ReplaceAllStringFunc(text, func(match string) string {
 		groups := queryPair.FindStringSubmatch(match)
 		key, value := groups[2], groups[3]
 		if isSecretKey(key) {
@@ -99,19 +101,14 @@ func redactNestedRequestURL(url string, depth int) string {
 	})
 }
 
-// redactValue treats the value of a query pair as a relative URL when it has a `?` or `#`, as a query string when it
-// has only a `&`, and as a text when it holds a `://`. A value that starts with a scheme is a text. A relative URL goes
-// through the pairs first, so a secret before a URL in it does not stay.
+// redactValue treats the value of a query pair as a query string, with or without a path before it, when it has a `?`,
+// `#` or `&`, and as a text when it holds a `://`. A value that starts with a scheme is a text. A value goes through the
+// pairs first, so a secret before a URL in it does not stay.
 func redactValue(value string, depth int) string {
 	decoded := rawURLDecode(value)
 	hasScheme := strings.Contains(decoded, "://")
 	if depth > 0 && strings.ContainsAny(decoded, "?#&") && !schemeStart.MatchString(decoded) {
-		var nested string
-		if strings.ContainsAny(decoded, "?#") {
-			nested = redactNestedRequestURL(decoded, depth-1)
-		} else {
-			nested = strings.TrimPrefix(redactNestedRequestURL("?"+decoded, depth-1), "?")
-		}
+		nested := strings.TrimPrefix(redactPairs("?"+decoded, depth-1), "?")
 		if hasScheme {
 			return redactInText(nested)
 		}
