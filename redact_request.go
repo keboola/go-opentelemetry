@@ -57,7 +57,8 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 }
 
 // redactRequestURL removes the user info of a URL, and the value of every secret query key. A URL in a value stays as
-// scheme, host and port.
+// scheme, host and port, and a relative URL in a value loses the values of its own secret query keys. A value is decoded
+// once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
 	url = userInfo.ReplaceAllString(url, "$1")
 
@@ -68,6 +69,10 @@ func redactRequestURL(url string) string {
 			value = redactedValue
 		} else if decoded := rawURLDecode(value); strings.Contains(decoded, "://") {
 			value = redactInText(decoded)
+		} else if strings.ContainsAny(decoded, "?#&") {
+			if nested := redactRequestURL(decoded); nested != decoded {
+				value = nested
+			}
 		}
 
 		return groups[1] + key + "=" + value
@@ -91,7 +96,8 @@ func isSecretKey(key string) bool {
 	}
 
 	for _, fragment := range []string{
-		"passw", "secret", "token", "authorization", "signature", "verifier", "credential", "apikey",
+		"passw", "secret", "token", "authorization", "signature", "verifier", "credential", "apikey", "assertion",
+		"samlresponse",
 	} {
 		if strings.Contains(key, fragment) {
 			return true
@@ -105,7 +111,7 @@ func isSecretSegment(segment string) bool {
 	switch segment {
 	case "":
 		return false
-	case "auth", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "usercode", "sid":
+	case "auth", "authcode", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "ticket", "usercode", "sid":
 		return true
 	}
 
