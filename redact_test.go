@@ -87,6 +87,24 @@ func TestRedaction_URLAttributesKeepThePath(t *testing.T) {
 	}
 }
 
+// A URL in a fragment that is no query pair is cut to its host, as in a text.
+//
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_URLAttributesWithAURLAsTheFragment(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	for _, kind := range urlKinds {
+		t.Run(kind.String(), func(t *testing.T) {
+			span := ended(t, kind, func(span trace.Span) {
+				span.SetAttributes(attribute.String("url.fragment", "https://user:pw@h.example.com/reset/SECRET"))
+			})
+
+			fragment, _ := attrValue(span, "url.fragment")
+			assert.Equal(t, "https://h.example.com", fragment.AsString())
+		})
+	}
+}
+
 // A URL in a value is cut to its host, or loses the secret query values after a space.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
