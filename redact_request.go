@@ -10,23 +10,28 @@ import (
 )
 
 var (
-	userInfo    = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
-	queryPair   = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
-	bracket     = regexp.MustCompile(`[\[\]?]+`)
-	schemeStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+	userInfo = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
+	// It stops at `&`: after a URL without a path, `&email=a@b.cz` is a query pair, not user info.
+	innerUserInfo = regexp.MustCompile(`(://)[^/?#&]*@`)
+	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
+	bracket       = regexp.MustCompile(`[\[\]?]+`)
+	schemeStart   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
-// ownRequestURL tells whether a span of this kind holds the URL of a request that the service received.
-func ownRequestURL(kind trace.SpanKind) bool {
-	return kind == trace.SpanKindServer || kind == trace.SpanKindInternal || kind == trace.SpanKindConsumer
+// hasRequestURL tells whether the URL attributes of a span of this kind are the URL of a request.
+func hasRequestURL(kind trace.SpanKind) bool {
+	return kind == trace.SpanKindClient || kind == trace.SpanKindServer || kind == trace.SpanKindInternal ||
+		kind == trace.SpanKindConsumer
 }
 
-// redactOwnRequestAttributes is the rule for SERVER, INTERNAL and CONSUMER spans: the path of the URL stays, and user
-// info and the values of secret query keys go. A URL in any other string value is a text.
-func redactOwnRequestAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
-	redacted := make([]attribute.KeyValue, len(attributes))
-	for i, kv := range attributes {
+// redactURLAttributes keeps the path of the URL, and removes user info, the values of secret query keys and the
+// fragment attribute. A URL in any other string value is a text.
+func redactURLAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
+	redacted := make([]attribute.KeyValue, 0, len(attributes))
+	for _, kv := range attributes {
 		switch kv.Key {
+		case "url.fragment":
+			continue
 		case "url.query":
 			kv.Value = attribute.StringValue(redactQuery(kv.Value.AsString()))
 		case "http.target", "url.full", "http.url", "url.original":
@@ -34,7 +39,7 @@ func redactOwnRequestAttributes(attributes []attribute.KeyValue) []attribute.Key
 		default:
 			kv = redactTextValue(kv)
 		}
-		redacted[i] = kv
+		redacted = append(redacted, kv)
 	}
 
 	return redacted
@@ -57,8 +62,8 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 	return kv
 }
 
-// RedactURL is the rule for the URL of a request that a service received, as a function of a string, for example for
-// an access log line. It keeps the path, and removes the user info and the value of every secret query key.
+// RedactURL is the rule for the URL attributes of a span, as a function of a string, for example for an access log
+// line. It keeps the path, and removes the user info and the value of every secret query key.
 func RedactURL(url string) string {
 	return redactRequestURL(url)
 }
@@ -77,12 +82,12 @@ const maxNestedURLDepth = 3
 // maxNestedURLDepth levels. A value is decoded once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
 	url = userInfo.ReplaceAllString(url, "$1")
-	start := strings.IndexAny(url, "?#")
-	if start < 0 {
-		return url
+	if start := strings.IndexAny(url, "?#"); start >= 0 {
+		url = url[:start] + redactPairs(url[start:], maxNestedURLDepth)
 	}
 
-	return url[:start] + redactPairs(url[start:], maxNestedURLDepth)
+	// After the pairs: before them it can take the name of a secret key with it, as in `?https://password=pa@ss`.
+	return innerUserInfo.ReplaceAllString(url, "$1")
 }
 
 // redactPairs masks the values of the secret keys in the query pairs of text, and looks into the other values for

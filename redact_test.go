@@ -15,6 +15,11 @@ import (
 
 const secretURL = "https://user:pw@api.example.com:8443/v1/items?token=secret#frag"
 
+// The kinds whose URL attributes keep the path.
+var urlKinds = []trace.SpanKind{
+	trace.SpanKindClient, trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer,
+}
+
 func attrValue(span sdktrace.ReadOnlySpan, key string) (attribute.Value, bool) {
 	for _, kv := range span.Attributes() {
 		if string(kv.Key) == key {
@@ -44,50 +49,20 @@ func ended(t *testing.T, kind trace.SpanKind, fn func(span trace.Span)) sdktrace
 	return nil
 }
 
-//nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_ClientSpanKeepsOnlyTheOriginOfTheURL(t *testing.T) {
-	t.Setenv("KBC_OTEL_REDACTION", "")
-
-	span := ended(t, trace.SpanKindClient, func(span trace.Span) {
-		span.SetAttributes(
-			attribute.String("url.full", secretURL),
-			attribute.String("http.url", secretURL),
-			attribute.String("url.original", secretURL),
-			attribute.String("url.path", "/v1/items"),
-			attribute.String("url.query", "token=secret"),
-			attribute.String("url.fragment", "frag"),
-			attribute.String("http.target", "/v1/items?token=secret"),
-			attribute.String("server.address", "api.example.com"),
-		)
-	})
-
-	for _, key := range []string{"url.full", "http.url", "url.original"} {
-		value, ok := attrValue(span, key)
-		require.True(t, ok, key)
-		assert.Equal(t, "https://api.example.com:8443", value.AsString(), key)
-	}
-	for _, key := range []string{"url.path", "url.query", "url.fragment", "http.target"} {
-		_, ok := attrValue(span, key)
-		assert.False(t, ok, key)
-	}
-	value, ok := attrValue(span, "server.address")
-	require.True(t, ok)
-	assert.Equal(t, "api.example.com", value.AsString())
-}
-
-// The URL of a request that a service received keeps its path. User info and the values of secret query keys go.
+// The URL of a request keeps its path. User info and the values of secret query keys go.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
+func TestRedaction_URLAttributesKeepThePath(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 
-	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+	for _, kind := range urlKinds {
 		t.Run(kind.String(), func(t *testing.T) {
 			span := ended(t, kind, func(span trace.Span) {
 				span.SetAttributes(
 					attribute.String("url.path", "/v1/items"),
 					attribute.String("url.full", secretURL),
 					attribute.String("url.query", "code=SECRET1&page=2"),
+					attribute.String("url.fragment", "access_token=SECRET3&tab=1"),
 					attribute.String("http.target", "/cb?token=SECRET2&limit=10"),
 					attribute.String("http.url", secretURL),
 					attribute.String("url.original", secretURL),
@@ -107,6 +82,8 @@ func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 				require.True(t, ok, key)
 				assert.Equal(t, expected, value.AsString(), key)
 			}
+			_, ok := attrValue(span, "url.fragment")
+			assert.False(t, ok, "url.fragment")
 		})
 	}
 }
@@ -114,7 +91,7 @@ func TestRedaction_OwnRequestURLOnServerInternalAndConsumerSpans(t *testing.T) {
 // A URL in a value is cut to its host, or loses the secret query values after a space.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_OwnRequestURLWithAURLInAValue(t *testing.T) {
+func TestRedaction_URLAttributesWithAURLInAValue(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 
 	tests := []struct{ name, rd, want string }{
@@ -130,7 +107,7 @@ func TestRedaction_OwnRequestURLWithAURLInAValue(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+		for _, kind := range urlKinds {
 			t.Run(tt.name+" "+kind.String(), func(t *testing.T) {
 				span := ended(t, kind, func(span trace.Span) {
 					span.SetAttributes(
@@ -151,10 +128,10 @@ func TestRedaction_OwnRequestURLWithAURLInAValue(t *testing.T) {
 // A question mark inside a key does not hide the name before it.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_OwnRequestURLWithAQuestionMarkInAKey(t *testing.T) {
+func TestRedaction_URLAttributesWithAQuestionMarkInAKey(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 
-	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+	for _, kind := range urlKinds {
 		t.Run(kind.String(), func(t *testing.T) {
 			span := ended(t, kind, func(span trace.Span) {
 				span.SetAttributes(
@@ -210,10 +187,10 @@ func TestRedaction_URLInAnAttributeOfASpanLink(t *testing.T) {
 // An ampersand in the path is not the start of a query pair.
 //
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_OwnRequestURLWithAnAmpersandInThePath(t *testing.T) {
+func TestRedaction_URLAttributesWithAnAmpersandInThePath(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 
-	for _, kind := range []trace.SpanKind{trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer} {
+	for _, kind := range urlKinds {
 		t.Run(kind.String(), func(t *testing.T) {
 			span := ended(t, kind, func(span trace.Span) {
 				span.SetAttributes(

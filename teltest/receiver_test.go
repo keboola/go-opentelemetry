@@ -210,5 +210,5 @@ func TestReceiver_EnvKeepsTheRedactionOnWhateverTheEnvSays(t *testing.T) {
 			urlFull = kv.GetValue().GetStringValue()
 		}
 	}
-	assert.Equal(t, "https://h.example.com", urlFull)
+	assert.Equal(t, "https://h.example.com/p?token=[redacted]", urlFull)
 }

@@ -127,7 +127,7 @@ func TestNewRecorder_KeepsTheRedactionOnWhateverTheEnvSays(t *testing.T) {
 
 	spans := recorder.ByName("call")
 	require.Len(t, spans, 1)
-	assert.Contains(t, spans[0].Attributes(), attribute.String("url.full", "https://example.com"))
+	assert.Contains(t, spans[0].Attributes(), attribute.String("url.full", "https://example.com/path?token=[redacted]"))
 }
 
 // requestIDProcessor puts an attribute on every span when it starts, as a service does with the fields of a request.

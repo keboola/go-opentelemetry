@@ -60,23 +60,6 @@ func TestRedactInText(t *testing.T) {
 	}
 }
 
-func TestOriginOf(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct{ name, url, want string }{
-		{"full URL", "https://user:pw@example.com:8443/p?q=1#f", "https://example.com:8443"},
-		{"IPv6", "https://[::1]:80/x", "https://[::1]:80"},
-		{"not absolute", "/relative/path?token=abc", redactedValue},
-		{"empty", "", redactedValue},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, originOf(tt.url))
-		})
-	}
-}
-
 func TestRedactionEnabled(t *testing.T) {
 	t.Parallel()
 

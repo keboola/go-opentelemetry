@@ -6,7 +6,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
 )
 
 const redactedValue = "[redacted]"
@@ -22,7 +21,6 @@ var (
 	quotedURLInQuotes = regexp.MustCompile(
 		`'([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)([^']*)'|` + "`" + `([A-Za-z][A-Za-z0-9+.-]*:\\?/\\?/)([^` + "`" + `]*)` + "`",
 	)
-	absoluteURL  = regexp.MustCompile(`(?s)^([A-Za-z][A-Za-z0-9+.-]*://)(.*)$`)
 	hostAndPort  = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9._%\x{80}-\x{10FFFF}-]*)(?::[0-9]+)?`)
 	closingMarks = regexp.MustCompile(`['")\]},.;:!\\]*$`)
 )
@@ -40,18 +38,15 @@ func redactionEnabled(value string) bool {
 	}
 }
 
-// redactSpan returns a copy of the span without the URL parts that can hold secrets. On a CLIENT span the URL
-// attributes keep scheme, host and port. On a SERVER, INTERNAL or CONSUMER span they keep the path and lose user info
-// and the values of secret query keys. A URL in any other string value, in the name, in the status and in the events
-// of any span keeps scheme, host and port.
+// redactSpan returns a copy of the span without the URL parts that can hold secrets. On a CLIENT, SERVER, INTERNAL or
+// CONSUMER span the URL attributes keep the path and lose user info and the values of secret query keys, and
+// url.fragment is removed. A URL in any other string value, in the name, in the status and in the events of any span
+// keeps scheme, host and port.
 func redactSpan(span sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
 	var attributes []attribute.KeyValue
-	switch kind := span.SpanKind(); {
-	case kind == trace.SpanKindClient:
-		attributes = redactClientAttributes(span.Attributes())
-	case ownRequestURL(kind):
-		attributes = redactOwnRequestAttributes(span.Attributes())
-	default:
+	if hasRequestURL(span.SpanKind()) {
+		attributes = redactURLAttributes(span.Attributes())
+	} else {
 		attributes = redactTextAttributes(span.Attributes())
 	}
 
@@ -95,21 +90,6 @@ func (s redactedSpan) Attributes() []attribute.KeyValue { return s.attributes }
 func (s redactedSpan) Status() sdktrace.Status          { return s.status }
 func (s redactedSpan) Events() []sdktrace.Event         { return s.events }
 func (s redactedSpan) Links() []sdktrace.Link           { return s.links }
-
-func redactClientAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
-	redacted := make([]attribute.KeyValue, 0, len(attributes))
-	for _, kv := range attributes {
-		switch kv.Key {
-		case "url.full", "http.url", "url.original":
-			kv.Value = attribute.StringValue(originOf(kv.Value.AsString()))
-		case "url.path", "url.query", "url.fragment", "http.target":
-			continue
-		}
-		redacted = append(redacted, redactTextValue(kv))
-	}
-
-	return redacted
-}
 
 func redactTextAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
 	redacted := make([]attribute.KeyValue, len(attributes))
@@ -157,20 +137,6 @@ func hostOrRedacted(afterScheme string) string {
 	}
 
 	return host
-}
-
-// originOf reduces an absolute URL to its scheme, host and port. Anything else is replaced.
-func originOf(url string) string {
-	groups := absoluteURL.FindStringSubmatch(url)
-	if groups == nil {
-		return redactedValue
-	}
-	host, _, ok := splitHost(groups[2])
-	if !ok {
-		return redactedValue
-	}
-
-	return groups[1] + host
 }
 
 // reduceToHost keeps the host and port of what follows `://`, and the punctuation that closes the sentence.
