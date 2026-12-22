@@ -28,7 +28,7 @@ func redactURLAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
 	redacted := make([]attribute.KeyValue, len(attributes))
 	for i, kv := range attributes {
 		switch kv.Key {
-		case "url.query":
+		case "url.query", "url.fragment":
 			kv.Value = attribute.StringValue(redactQuery(kv.Value.AsString()))
 		case "http.target", "url.full", "http.url", "url.original":
 			kv.Value = attribute.StringValue(redactRequestURL(kv.Value.AsString()))
