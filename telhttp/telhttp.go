@@ -71,6 +71,13 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		state := &routeState{outerPattern: r.Pattern}
+		// net/http removes the temp files of a multipart form only from the request that it made, so the form of the
+		// copy that the handler gets goes back to it.
+		defer func(original *http.Request) {
+			if state.request != nil && state.request.MultipartForm != nil {
+				original.MultipartForm = state.request.MultipartForm
+			}
+		}(r)
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, state))
 		r.Pattern = ""
 		instrumented.ServeHTTP(w, r)
@@ -108,12 +115,13 @@ func markPanic(next http.Handler) http.Handler {
 
 type routeKey struct{}
 
-// routeState holds what the span needs to know about the route of a request: whether SetRoute was called, the
-// pattern of a mux in front of Handler, and the SERVER span.
+// routeState holds what Handler needs to know about a request: whether SetRoute was called, the pattern of a mux in
+// front of Handler, the SERVER span, and the request that the handler gets.
 type routeState struct {
 	set          atomic.Bool
 	outerPattern string
 	server       trace.Span
+	request      *http.Request
 }
 
 // trackRoute names the SERVER span after the pattern of the http.ServeMux that matched, unless the handler called
@@ -127,6 +135,7 @@ func trackRoute(next http.Handler) http.Handler {
 		if state != nil {
 			r.Pattern = state.outerPattern
 			state.server = trace.SpanFromContext(r.Context())
+			state.request = r
 		}
 		defer func() {
 			if state == nil || state.set.Load() {
