@@ -212,8 +212,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   - A path that the user of your service chooses is exported as it is.
   - A secret under a query key that is not in the list stays, such as the `upload_id` of a resumable upload to Google
     Storage.
-  - User info of a URL without a scheme, such as `//user:pw@host`, stays. So does the one of a URL inside a path when
-    it is percent-encoded, and of an inner URL when its password holds a raw `&`.
+  - User info of a URL without a scheme, such as `//user:pw@host`, stays. So does the one of a percent-encoded URL in
+    the path, in the query without a key or in the fragment, and of an inner URL when its password holds a raw `&`.
   - A key is not split at `.`, a space or `+`, so `pass.word`, `auth.code` and `session.id` are not secret keys.
   - `;` does not separate query pairs, so in `a=1;token=x` the only key is `a`.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.

@@ -11,7 +11,7 @@ import (
 
 var (
 	userInfo = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
-	// It stops at `&`: after a URL without a path, `&password=pa@ss` is a query pair, not user info.
+	// It stops at `&`: after a URL without a path, `&email=a@b.cz` is a query pair, not user info.
 	innerUserInfo = regexp.MustCompile(`(://)[^/?#&]*@`)
 	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
 	bracket       = regexp.MustCompile(`[\[\]?]+`)
@@ -81,13 +81,13 @@ const maxNestedURLDepth = 3
 // scheme, host and port, and a relative URL in a value loses the values of its own secret query keys, down to
 // maxNestedURLDepth levels. A value is decoded once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
-	url = innerUserInfo.ReplaceAllString(userInfo.ReplaceAllString(url, "$1"), "$1")
-	start := strings.IndexAny(url, "?#")
-	if start < 0 {
-		return url
+	url = userInfo.ReplaceAllString(url, "$1")
+	if start := strings.IndexAny(url, "?#"); start >= 0 {
+		url = url[:start] + redactPairs(url[start:], maxNestedURLDepth)
 	}
 
-	return url[:start] + redactPairs(url[start:], maxNestedURLDepth)
+	// After the pairs: before them it can take the name of a secret key with it, as in `?https://password=pa@ss`.
+	return innerUserInfo.ReplaceAllString(url, "$1")
 }
 
 // redactPairs masks the values of the secret keys in the query pairs of text, and looks into the other values for

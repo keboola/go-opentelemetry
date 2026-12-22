@@ -24,6 +24,13 @@ func TestRedactURL_UserInfoOfAURLInsideTheURL(t *testing.T) {
 			"/p?next=https://a.test&password=pa@ss",
 			"/p?next=https://a.test&password=[redacted]",
 		},
+		{"an at sign in a pair after a URL", "/p?next=https://a.test&email=a@b.cz", "/p?next=https://a.test&email=a@b.cz"},
+		{"a secret key after ://", "?://key=a@b", "?://key=[redacted]"},
+		{
+			"a secret key that is itself a URL",
+			"https://h.test/p?https://password=pa@ss",
+			"https://h.test/p?https://password=[redacted]",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,6 +49,8 @@ func TestRedactQuery(t *testing.T) {
 		{"secret keys", "code=SECRET1&page=2&api_key=K&Authorization=B", "code=[redacted]&page=2&api_key=[redacted]&Authorization=[redacted]"},
 		{"key in brackets", "filter[code]=SECRET1&q=x", "filter[code]=[redacted]&q=x"},
 		{"encoded key", "pass%77ord=SECRET1", "pass%77ord=[redacted]"},
+		{"a secret key after ://", "://key=a@b", "://key=[redacted]"},
+		{"a secret key that is itself a URL", "https://password=pa@ss", "https://password=[redacted]"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
