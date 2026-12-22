@@ -87,7 +87,7 @@ func TestTransport_UnderAParentOneClientSpanAndTheHeaders(t *testing.T) {
 		assert.Equal(t, span.SpanContext().TraceID().String(), server.lastHeaders().Get("X-B3-Traceid"))
 		url, found := attr(span, "url.full")
 		require.True(t, found)
-		assert.Equal(t, server.URL, url)
+		assert.Equal(t, server.URL+"/v1/items?token=[redacted]", url)
 	}
 	assert.Equal(t, 1, clients)
 }

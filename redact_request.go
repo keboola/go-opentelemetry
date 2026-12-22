@@ -16,14 +16,15 @@ var (
 	schemeStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
-// ownRequestURL tells whether a span of this kind holds the URL of a request that the service received.
-func ownRequestURL(kind trace.SpanKind) bool {
-	return kind == trace.SpanKindServer || kind == trace.SpanKindInternal || kind == trace.SpanKindConsumer
+// hasRequestURL tells whether the URL attributes of a span of this kind are the URL of a request.
+func hasRequestURL(kind trace.SpanKind) bool {
+	return kind == trace.SpanKindClient || kind == trace.SpanKindServer || kind == trace.SpanKindInternal ||
+		kind == trace.SpanKindConsumer
 }
 
-// redactOwnRequestAttributes is the rule for SERVER, INTERNAL and CONSUMER spans: the path of the URL stays, and user
-// info and the values of secret query keys go. A URL in any other string value is a text.
-func redactOwnRequestAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
+// redactURLAttributes keeps the path of the URL, and removes user info and the values of secret query keys. A URL in
+// any other string value is a text.
+func redactURLAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
 	redacted := make([]attribute.KeyValue, len(attributes))
 	for i, kv := range attributes {
 		switch kv.Key {
@@ -57,8 +58,8 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 	return kv
 }
 
-// RedactURL is the rule for the URL of a request that a service received, as a function of a string, for example for
-// an access log line. It keeps the path, and removes the user info and the value of every secret query key.
+// RedactURL is the rule for the URL attributes of a span, as a function of a string, for example for an access log
+// line. It keeps the path, and removes the user info and the value of every secret query key.
 func RedactURL(url string) string {
 	return redactRequestURL(url)
 }
