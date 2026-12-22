@@ -42,7 +42,6 @@ func TestRedactQuery(t *testing.T) {
 		{"secret keys", "code=SECRET1&page=2&api_key=K&Authorization=B", "code=[redacted]&page=2&api_key=[redacted]&Authorization=[redacted]"},
 		{"key in brackets", "filter[code]=SECRET1&q=x", "filter[code]=[redacted]&q=x"},
 		{"encoded key", "pass%77ord=SECRET1", "pass%77ord=[redacted]"},
-		{"resumable upload link", "uploadType=resumable&upload_id=SECRET1", "uploadType=resumable&upload_id=[redacted]"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

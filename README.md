@@ -194,7 +194,7 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   side.
 - The `url.full`, `http.url`, `url.original`, `url.query` and `http.target` of a CLIENT, SERVER, INTERNAL or CONSUMER
   span keep the path, and lose user info and the value of every secret query key (`token`, `code`, `state`, `sig`,
-  `password`, `assertion`, `ticket`, `upload_id`, `*key`, `*session` and similar). The names follow the PHP
+  `password`, `assertion`, `ticket`, `*key`, `*session` and similar). The names follow the PHP
   [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a value, such as
   `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps; each nested query
   and each extra `=` in a chain is one step; deeper parts stay as they are. Each step decodes the rest of the value once

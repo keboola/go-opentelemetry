@@ -176,8 +176,7 @@ func isSecretSegment(segment string) bool {
 	switch segment {
 	case "":
 		return false
-	case "auth", "authcode", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "ticket", "uploadid",
-		"usercode", "sid":
+	case "auth", "authcode", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "ticket", "usercode", "sid":
 		return true
 	}
 
