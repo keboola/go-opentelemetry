@@ -210,6 +210,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   - A secret in the path stays, such as the one of a webhook URL. Do not send requests with such a URL through a traced
     client, such as `telhttp.Transport`.
   - A path that the user of your service chooses is exported as it is.
+  - A secret under a query key that is not in the list stays, such as the `upload_id` of a resumable upload to Google
+    Storage.
   - User info of a URL without a scheme, such as `//user:pw@host`, stays. So does the one of a URL inside a path when
     it is percent-encoded, and of an inner URL when its password holds a raw `&`.
   - A key is not split at `.`, a space or `+`, so `pass.word`, `auth.code` and `session.id` are not secret keys.
