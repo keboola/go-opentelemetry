@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"testing"
 
 	telemetry "github.com/keboola/go-opentelemetry"
@@ -83,6 +84,27 @@ func TestEnd_PanicSetsErrorAndPanicsAgain(t *testing.T) {
 	assert.Equal(t, "panic", span.Status.Description)
 	require.Len(t, span.Events, 1)
 	assert.Equal(t, "exception", span.Events[0].Name)
+}
+
+func TestEnd_AbortedResponseIsNoError(t *testing.T) {
+	t.Parallel()
+
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+	run := func() (err error) {
+		_, span := provider.Tracer("test").Start(t.Context(), "operation")
+		defer telemetry.End(span, &err)
+
+		panic(http.ErrAbortHandler)
+	}
+
+	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { _ = run() })
+
+	require.Len(t, exporter.GetSpans(), 1)
+	span := exporter.GetSpans()[0]
+	assert.Equal(t, codes.Unset, span.Status.Code)
+	assert.Empty(t, span.Events)
 }
 
 func TestEnd_NoError(t *testing.T) {

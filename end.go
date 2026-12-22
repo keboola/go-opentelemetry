@@ -3,6 +3,7 @@ package telemetry
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -36,10 +37,11 @@ func End(span trace.Span, err *error) {
 	span.SetStatus(codes.Error, (*err).Error())
 }
 
-// endPanicked ends the span of code that panicked. It calls span.End itself: the SDK records a second exception when
-// span.End runs as a deferred function during a panic.
 func endPanicked(span trace.Span, recovered any) {
-	span.RecordError(errors.New("panic: "+fmt.Sprint(recovered)), trace.WithStackTrace(true))
-	span.SetStatus(codes.Error, "panic")
+	// A handler panics with ErrAbortHandler to stop a response, so it is no error.
+	if recovered != http.ErrAbortHandler { //nolint:errorlint // the handler aborts with this exact value
+		span.RecordError(errors.New("panic: "+fmt.Sprint(recovered)), trace.WithStackTrace(true))
+		span.SetStatus(codes.Error, "panic")
+	}
 	span.End()
 }
