@@ -10,10 +10,12 @@ import (
 )
 
 var (
-	userInfo    = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
-	queryPair   = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
-	bracket     = regexp.MustCompile(`[\[\]?]+`)
-	schemeStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+	userInfo = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
+	// It stops at `&`: after a URL without a path, `&password=pa@ss` is a query pair, not user info.
+	innerUserInfo = regexp.MustCompile(`(://)[^/?#&]*@`)
+	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
+	bracket       = regexp.MustCompile(`[\[\]?]+`)
+	schemeStart   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
 // hasRequestURL tells whether the URL attributes of a span of this kind are the URL of a request.
@@ -79,7 +81,7 @@ const maxNestedURLDepth = 3
 // scheme, host and port, and a relative URL in a value loses the values of its own secret query keys, down to
 // maxNestedURLDepth levels. A value is decoded once, so a relative URL that is encoded twice is not looked into.
 func redactRequestURL(url string) string {
-	url = userInfo.ReplaceAllString(url, "$1")
+	url = innerUserInfo.ReplaceAllString(userInfo.ReplaceAllString(url, "$1"), "$1")
 	start := strings.IndexAny(url, "?#")
 	if start < 0 {
 		return url
@@ -174,7 +176,8 @@ func isSecretSegment(segment string) bool {
 	switch segment {
 	case "":
 		return false
-	case "auth", "authcode", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "ticket", "usercode", "sid":
+	case "auth", "authcode", "code", "devicecode", "jwt", "otp", "pass", "pwd", "sig", "state", "ticket", "uploadid",
+		"usercode", "sid":
 		return true
 	}
 

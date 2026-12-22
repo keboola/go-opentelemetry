@@ -193,8 +193,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   libraries that use the global provider follow it too. Such a span would be a root span of a trace that has no server
   side.
 - The `url.full`, `http.url`, `url.original`, `url.query` and `http.target` of a CLIENT, SERVER, INTERNAL or CONSUMER
-  span keep the path, and lose user info and the value of every secret query key (`token`,
-  `code`, `state`, `sig`, `password`, `assertion`, `ticket`, `*key`, `*session` and similar). The names follow the PHP
+  span keep the path, and lose user info and the value of every secret query key (`token`, `code`, `state`, `sig`,
+  `password`, `assertion`, `ticket`, `upload_id`, `*key`, `*session` and similar). The names follow the PHP
   [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a value, such as
   `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps; each nested query
   and each extra `=` in a chain is one step; deeper parts stay as they are. Each step decodes the rest of the value once
@@ -210,7 +210,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   - A secret in the path stays, such as the one of a webhook URL. Do not send requests with such a URL through a traced
     client, such as `telhttp.Transport`.
   - A path that the user of your service chooses is exported as it is.
-  - User info of a URL without a scheme, such as `//user:pw@host`, stays.
+  - User info of a URL without a scheme, such as `//user:pw@host`, stays. So does the one of a URL inside a path when
+    it is percent-encoded, and of an inner URL when its password holds a raw `&`.
   - A key is not split at `.`, a space or `+`, so `pass.word`, `auth.code` and `session.id` are not secret keys.
   - `;` does not separate query pairs, so in `a=1;token=x` the only key is `a`.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
