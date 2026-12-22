@@ -50,7 +50,8 @@ func WithExporter(exporter sdktrace.SpanExporter) Option {
 	return func(c *config) { c.exporter = exporter }
 }
 
-// WithSpanProcessor registers a processor that runs before the exporter for every span.
+// WithSpanProcessor registers one more span processor, after the exporter. What its OnStart sets on a span is
+// exported. Its OnEnd runs after the exporter has the span.
 func WithSpanProcessor(processor sdktrace.SpanProcessor) Option {
 	return func(c *config) { c.processors = append(c.processors, processor) }
 }

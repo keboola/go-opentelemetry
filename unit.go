@@ -2,11 +2,8 @@ package telemetry
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -27,9 +24,7 @@ func StartUnit(ctx context.Context, name string, opts ...trace.SpanStartOption) 
 
 	return ctx, func(err *error) {
 		if recovered := recover(); recovered != nil {
-			span.RecordError(errors.New("panic: "+fmt.Sprint(recovered)), trace.WithStackTrace(true))
-			span.SetStatus(codes.Error, "panic")
-			span.End()
+			endPanicked(span, recovered)
 			panic(recovered)
 		}
 		End(span, err)

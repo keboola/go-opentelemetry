@@ -65,7 +65,8 @@ through the global logr logger, for example for a bad `OTEL_EXPORTER_OTLP_HEADER
 ## Record an error
 
 `End` ends the span. When `*err` is not nil, it first records the error with its stack trace and sets the status to
-ERROR. The stack is the one the error carries in `%+v`, or else the stack of the `End` call.
+ERROR. The stack is the one the error carries in `%+v`, or else the stack of the `End` call. When the function panics,
+the span gets the error `panic: ...`, and the panic goes on. For that, `End` itself must be the deferred call.
 
 ```go
 load := func(ctx context.Context) (err error) {

@@ -56,6 +56,35 @@ func eventAttr(t *testing.T, span sdktrace.ReadOnlySpan, key string) string {
 	return ""
 }
 
+func TestEnd_PanicSetsErrorAndPanicsAgain(t *testing.T) {
+	t.Parallel()
+
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+	boom := errors.New("boom")
+	run := func() (err error) {
+		_, span := provider.Tracer("test").Start(t.Context(), "operation")
+		defer telemetry.End(span, &err)
+
+		panic(boom)
+	}
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		_ = run()
+	}()
+
+	assert.Same(t, boom, recovered)
+	require.Len(t, exporter.GetSpans(), 1)
+	span := exporter.GetSpans()[0]
+	assert.Equal(t, codes.Error, span.Status.Code)
+	assert.Equal(t, "panic", span.Status.Description)
+	require.Len(t, span.Events, 1)
+	assert.Equal(t, "exception", span.Events[0].Name)
+}
+
 func TestEnd_NoError(t *testing.T) {
 	t.Parallel()
 

@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -11,10 +12,16 @@ import (
 const exceptionStacktraceKey = attribute.Key("exception.stacktrace")
 
 // End ends the span. When *err is not nil, it first records the error with its stack trace and sets the status
-// to ERROR. The stack is the one the error carries in `%+v`, or else the stack of the End call.
+// to ERROR. The stack is the one the error carries in `%+v`, or else the stack of the End call. When the function
+// panics, the span gets the error `panic: ...` with the stack, and the panic goes on.
 //
 //	defer telemetry.End(span, &err)
 func End(span trace.Span, err *error) {
+	// recover works here only because End itself is the deferred function.
+	if recovered := recover(); recovered != nil {
+		endPanicked(span, recovered)
+		panic(recovered)
+	}
 	defer span.End()
 
 	if err == nil || *err == nil {
@@ -27,4 +34,12 @@ func End(span trace.Span, err *error) {
 	}
 	span.RecordError(*err, opts...)
 	span.SetStatus(codes.Error, (*err).Error())
+}
+
+// endPanicked ends the span of code that panicked. It calls span.End itself: the SDK records a second exception when
+// span.End runs as a deferred function during a panic.
+func endPanicked(span trace.Span, recovered any) {
+	span.RecordError(errors.New("panic: "+fmt.Sprint(recovered)), trace.WithStackTrace(true))
+	span.SetStatus(codes.Error, "panic")
+	span.End()
 }
