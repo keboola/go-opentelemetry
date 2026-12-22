@@ -202,7 +202,7 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   before a `?` counts as a key, unless the value starts with `/`. The text rule stops at a space or a quote, so the end
   of a secret that holds one can stay when the inner URL is not encoded on its own level. `RedactURL(url)` and
   `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for an access log line.
-- The `url.fragment` of such a span loses the values of its secret keys too, and a URL in it is cut to its host.
+- The `url.fragment` of such a span is removed.
 - In the name, the status description, the events, the links and every other string value of a span, a URL is cut to
   `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
   limit: a quoted URL that holds a bare quote character ends at that quote, and the text after it is not cut.

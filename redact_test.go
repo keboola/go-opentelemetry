@@ -73,7 +73,6 @@ func TestRedaction_URLAttributesKeepThePath(t *testing.T) {
 				"url.path":     "/v1/items",
 				"url.full":     "https://api.example.com:8443/v1/items?token=[redacted]#frag",
 				"url.query":    "code=[redacted]&page=2",
-				"url.fragment": "access_token=[redacted]&tab=1",
 				"http.target":  "/cb?token=[redacted]&limit=10",
 				"http.url":     "https://api.example.com:8443/v1/items?token=[redacted]#frag",
 				"url.original": "https://api.example.com:8443/v1/items?token=[redacted]#frag",
@@ -83,24 +82,8 @@ func TestRedaction_URLAttributesKeepThePath(t *testing.T) {
 				require.True(t, ok, key)
 				assert.Equal(t, expected, value.AsString(), key)
 			}
-		})
-	}
-}
-
-// A URL in a fragment that is no query pair is cut to its host, as in a text.
-//
-//nolint:paralleltest // Init sets the global tracer provider and propagator.
-func TestRedaction_URLAttributesWithAURLAsTheFragment(t *testing.T) {
-	t.Setenv("KBC_OTEL_REDACTION", "")
-
-	for _, kind := range urlKinds {
-		t.Run(kind.String(), func(t *testing.T) {
-			span := ended(t, kind, func(span trace.Span) {
-				span.SetAttributes(attribute.String("url.fragment", "https://user:pw@h.example.com/reset/SECRET"))
-			})
-
-			fragment, _ := attrValue(span, "url.fragment")
-			assert.Equal(t, "https://h.example.com", fragment.AsString())
+			_, ok := attrValue(span, "url.fragment")
+			assert.False(t, ok, "url.fragment")
 		})
 	}
 }

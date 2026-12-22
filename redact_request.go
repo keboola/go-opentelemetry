@@ -24,22 +24,22 @@ func hasRequestURL(kind trace.SpanKind) bool {
 		kind == trace.SpanKindConsumer
 }
 
-// redactURLAttributes keeps the path of the URL, and removes user info and the values of secret query keys. A URL in
-// any other string value is a text.
+// redactURLAttributes keeps the path of the URL, and removes user info, the values of secret query keys and the
+// fragment attribute. A URL in any other string value is a text.
 func redactURLAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
-	redacted := make([]attribute.KeyValue, len(attributes))
-	for i, kv := range attributes {
+	redacted := make([]attribute.KeyValue, 0, len(attributes))
+	for _, kv := range attributes {
 		switch kv.Key {
+		case "url.fragment":
+			continue
 		case "url.query":
 			kv.Value = attribute.StringValue(redactQuery(kv.Value.AsString()))
-		case "url.fragment":
-			kv.Value = attribute.StringValue(redactInText(redactQuery(kv.Value.AsString())))
 		case "http.target", "url.full", "http.url", "url.original":
 			kv.Value = attribute.StringValue(redactRequestURL(kv.Value.AsString()))
 		default:
 			kv = redactTextValue(kv)
 		}
-		redacted[i] = kv
+		redacted = append(redacted, kv)
 	}
 
 	return redacted
