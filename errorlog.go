@@ -10,7 +10,15 @@ import (
 // newLogger returns the logger of the package: one JSON object per line on stderr, as the services log.
 func newLogger() *slog.Logger {
 	//nolint:forbidigo // Init is the only place that reports the errors of the SDK, and stderr is where they go.
-	return slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	return slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: renameMessageKey}))
+}
+
+func renameMessageKey(groups []string, attr slog.Attr) slog.Attr {
+	if len(groups) == 0 && attr.Key == slog.MessageKey {
+		attr.Key = "message"
+	}
+
+	return attr
 }
 
 // setErrorHandler sends the errors of the SDK, such as a failed export, to the logger. The default handler of the SDK

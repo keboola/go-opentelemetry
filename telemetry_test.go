@@ -316,7 +316,8 @@ func TestInit_SDKErrorsGoToStderrAsOneJSONLine(t *testing.T) {
 	lines := jsonLines(t, stderr())
 	require.Len(t, lines, 1)
 	assert.Equal(t, "ERROR", lines[0]["level"])
-	assert.NotEmpty(t, lines[0]["msg"])
+	assert.Equal(t, "opentelemetry error", lines[0]["message"])
+	assert.NotContains(t, lines[0], "msg")
 	assert.Equal(t, "export failed", lines[0]["error"])
 }
 
