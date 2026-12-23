@@ -330,7 +330,7 @@ need OpenTelemetry 1.48 or older, so they work with this module. The code of thi
 ## Examples in this file
 
 The code above is copied from `example_test.go`, `telhttp/example_test.go` and `teltest/example_test.go`, which CI
-compiles, except the `logger.Info` line and the table of other libraries, which depend on your code. `ExampleEnd`,
-`ExampleTraceIDs` and `ExampleSlogHandler` also run and check their output. The other examples are only compiled,
-because they would connect to a collector or a server. `TestLoad`, `TestJobsDone` and `TestExport` in
-`teltest/example_test.go` run.
+compiles, except the JSON handler with its options, the `logger.Info` line and the table of other libraries, which
+depend on your code. `ExampleEnd`, `ExampleTraceIDs` and `ExampleSlogHandler` also run and check their output. The
+other examples are only compiled, because they would connect to a collector or a server. `TestLoad`, `TestJobsDone`
+and `TestExport` in `teltest/example_test.go` run.
