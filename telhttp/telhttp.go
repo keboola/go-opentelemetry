@@ -80,6 +80,8 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 			if state.request != nil && state.request.MultipartForm != nil {
 				original.MultipartForm = state.request.MultipartForm
 			}
+			// The context can live longer than the request, and must not keep its upload in memory.
+			state.request = nil
 		}(r)
 		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, state))
 		r.Pattern = ""
