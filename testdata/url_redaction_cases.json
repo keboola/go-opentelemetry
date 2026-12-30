@@ -38,5 +38,35 @@
     "name": "an encoded value without user info stays as it is",
     "before": "/cb?next=%2F%2Fhost.test%2Fa%40b",
     "after": "/cb?next=%2F%2Fhost.test%2Fa%40b"
+  },
+  {
+    "name": "a secret key after a semicolon",
+    "before": "/p?a=1;token=SECRET",
+    "after": "/p?a=1;token=[redacted]"
+  },
+  {
+    "name": "a secret value after a semicolon takes the rest of the pair",
+    "before": "/p?a=1;page=2;password=SEC;RET&z=1",
+    "after": "/p?a=1;page=2;password=[redacted]&z=1"
+  },
+  {
+    "name": "a short secret name after a semicolon without a value before it",
+    "before": "/p?x;sid=SECRET",
+    "after": "/p?x;sid=[redacted]"
+  },
+  {
+    "name": "a secret key after a semicolon in an encoded relative URL",
+    "before": "/cb?next=%2Fapp%3Fpage%3D2%3Btoken%3DSECRET",
+    "after": "/cb?next=/app?page=2;token=[redacted]"
+  },
+  {
+    "name": "a semicolon in the password of a URL in a value",
+    "before": "/cb?next=https://user:SEC;RET@host.test/a",
+    "after": "/cb?next=https://host.test"
+  },
+  {
+    "name": "pairs after a semicolon without a secret stay",
+    "before": "/p?a=1;page=2;sort=name;flag",
+    "after": "/p?a=1;page=2;sort=name;flag"
   }
 ]

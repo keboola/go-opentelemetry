@@ -14,7 +14,7 @@ var (
 	// It stops at `&`: after a URL without a path, `&email=a@b.cz` is a query pair, not user info.
 	innerUserInfo = regexp.MustCompile(`(://)[^/?#&]*@`)
 	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
-	bracket       = regexp.MustCompile(`[\[\]?]+`)
+	bracket       = regexp.MustCompile(`[\[\]?;]+`)
 	schemeStart   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
@@ -99,11 +99,24 @@ func redactPairs(text string, depth int) string {
 		if isSecretKey(key) {
 			value = redactedValue
 		} else {
-			value = redactValue(value, depth)
+			value = redactAfterSemicolon(redactValue(value, depth))
 		}
 
 		return groups[1] + key + "=" + value
 	})
+}
+
+// redactAfterSemicolon masks a secret pair inside a value, because some servers also separate pairs with `;`. The
+// secret takes the rest of the value, as it can hold a `;` itself.
+func redactAfterSemicolon(value string) string {
+	parts := strings.Split(value, ";")
+	for i := 1; i < len(parts); i++ {
+		if key, _, ok := strings.Cut(parts[i], "="); ok && isSecretKey(key) {
+			return strings.Join(append(parts[:i], key+"="+redactedValue), ";")
+		}
+	}
+
+	return value
 }
 
 // redactValue treats the value of a query pair as a query string, or as a path with a query string when it starts with
@@ -158,7 +171,7 @@ func redactQuery(query string) string {
 func isSecretKey(key string) bool {
 	key = strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(rawURLDecode(key)), "-", ""), "_", "")
 	segments := []string{key}
-	if strings.ContainsAny(key, "[]?") {
+	if strings.ContainsAny(key, "[]?;") {
 		segments = bracket.Split(key, -1)
 	}
 	if slices.ContainsFunc(segments, isSecretSegment) {
