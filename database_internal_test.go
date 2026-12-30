@@ -23,11 +23,18 @@ func BenchmarkMaskBadValues(b *testing.B) {
 	}
 }
 
+// The time of a long statement grows with its length, not faster.
 func BenchmarkMaskSQL(b *testing.B) {
-	statement := strings.Repeat(`SELECT "name" FROM jobs WHERE status = 'created' AND id = $1 LIMIT 10; `, 6)
+	const statement = `SELECT "name" FROM jobs WHERE status = 'created' AND id = $1 LIMIT 10; `
 
-	b.ReportAllocs()
-	for b.Loop() {
-		maskSQL(statement, true)
+	for name, repeats := range map[string]int{"400 B": 6, "32 KB": 450, "1 MB": 14_500} {
+		b.Run(name, func(b *testing.B) {
+			sql := strings.Repeat(statement, repeats)
+			b.SetBytes(int64(len(sql)))
+			b.ReportAllocs()
+			for b.Loop() {
+				maskSQL(sql, true)
+			}
+		})
 	}
 }

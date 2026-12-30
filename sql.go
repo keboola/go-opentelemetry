@@ -130,7 +130,7 @@ func numberToken(s string, afterWord bool) (int, string) {
 				end += 1 + sign + exponent
 			}
 		}
-		if end == len(s) || !isWordByte(s[end]) && s[end] != '$' || isDigit(s[end]) {
+		if end == len(s) || !isWordByte(s[end]) && s[end] != '$' {
 			return end, "?"
 		}
 	}
