@@ -228,7 +228,24 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
     the path, in the query without a key or in the fragment, and of an inner URL when its password holds a raw `&`.
   - A key is not split at `.`, a space or `+`, so `pass.word`, `auth.code` and `session.id` are not secret keys.
   - `;` does not separate query pairs, so in `a=1;token=x` the only key is `a`.
-- `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.
+- `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off, the one of database values too. Any
+  other value keeps it on.
+
+### Database values
+
+The spans that leave the process hide the values of a database. The error itself and your logs do not change.
+
+- In a PostgreSQL error of SQLSTATE class 22, a bad value, the quoted value becomes `"?"`, in the status description,
+  `exception.message` and `exception.stacktrace` of every span:
+  `invalid input syntax for type integer: "?" (SQLSTATE 22P02)`. Everything from the first to the last quote of the
+  error goes, so a parameter name can go with it. Errors of other classes stay, so names of tables and constraints stay.
+- In `db.query.text`, `db.statement` and the name of a span with `db.system.name`, texts, numbers, booleans and comments
+  become `?`. Names and `$1` stay. The rule matches the one of the PHP bundle. A statement of another system than
+  PostgreSQL also loses its double quoted texts, and is hidden whole when it holds a backslash.
+- Known limits:
+  - An error text that is cut before its `(SQLSTATE 22...)`, or that holds the message without the code, stays.
+  - Error texts of other databases, such as Snowflake and BigQuery, stay, and can hold values.
+  - `pgx.query.parameters`, which `otelpgx` records only with `WithIncludeQueryParameters`, stays.
 
 ## Metrics
 

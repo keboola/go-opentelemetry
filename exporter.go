@@ -22,7 +22,8 @@ func (e guardedExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadO
 			continue
 		}
 		if e.redact {
-			span = redactSpan(span)
+			// The statements are read before redactSpan cuts their URLs, which can take a quote with it.
+			span = redactSpan(maskDatabaseValues(span))
 		}
 		kept = append(kept, span)
 	}
