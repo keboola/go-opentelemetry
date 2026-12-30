@@ -1,0 +1,42 @@
+[
+  {
+    "name": "user info of a URL without a scheme",
+    "before": "//user:pw@host.test/login",
+    "after": "//host.test/login"
+  },
+  {
+    "name": "user info and a secret key of a URL without a scheme",
+    "before": "//user:pw@host.test/login?token=SECRET",
+    "after": "//host.test/login?token=[redacted]"
+  },
+  {
+    "name": "user info of a URL without a scheme in a value",
+    "before": "/cb?next=//user:pw@host.test/a&page=2",
+    "after": "/cb?next=//host.test/a&page=2"
+  },
+  {
+    "name": "user info of a URL without a scheme in an encoded value",
+    "before": "/cb?next=%2F%2Fuser%3Apw%40host.test%2Fa&page=2",
+    "after": "/cb?next=//host.test/a&page=2"
+  },
+  {
+    "name": "user info and a secret key in an encoded value without a scheme",
+    "before": "https://h.test/p?rd=%2F%2Fuser%3Apw%40in.test%2Fa%3Ftoken%3DSECRET",
+    "after": "https://h.test/p?rd=//in.test/a?token=[redacted]"
+  },
+  {
+    "name": "an at sign in the path of a URL without a scheme stays",
+    "before": "//host.test/users/a@b.test",
+    "after": "//host.test/users/a@b.test"
+  },
+  {
+    "name": "a double slash inside a path is not the start of a host",
+    "before": "/files//a@b.test",
+    "after": "/files//a@b.test"
+  },
+  {
+    "name": "an encoded value without user info stays as it is",
+    "before": "/cb?next=%2F%2Fhost.test%2Fa%40b",
+    "after": "/cb?next=%2F%2Fhost.test%2Fa%40b"
+  }
+]

@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	userInfo = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
+	userInfo = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)[^/?#]*@`)
 	// It stops at `&`: after a URL without a path, `&email=a@b.cz` is a query pair, not user info.
 	innerUserInfo = regexp.MustCompile(`(://)[^/?#&]*@`)
 	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
@@ -117,6 +117,11 @@ func redactValue(value string, depth int) string {
 	}
 
 	decoded := rawURLDecode(value)
+	if strings.HasPrefix(decoded, "//") {
+		if withoutUser := userInfo.ReplaceAllString(decoded, "$1"); withoutUser != decoded {
+			value, decoded = withoutUser, withoutUser
+		}
+	}
 	hasScheme := strings.Contains(decoded, "://")
 	if depth > 0 && strings.ContainsAny(decoded, "?#&") && !schemeStart.MatchString(decoded) {
 		prefix := "?"
