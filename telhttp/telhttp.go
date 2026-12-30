@@ -60,7 +60,10 @@ func Handler(h http.Handler, opts ...Option) http.Handler {
 		}))
 	}
 	if cfg.public {
-		otelOpts = append(otelOpts, otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }))
+		otelOpts = append(otelOpts,
+			otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
+			otelhttp.WithPropagators(withoutDebugFlag{otel.GetTextMapPropagator()}),
+		)
 	}
 
 	h = markPanic(trackRoute(h))

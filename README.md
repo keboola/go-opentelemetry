@@ -178,7 +178,8 @@ handler := telhttp.Handler(mux, telhttp.WithExcludedPaths("/health-check"))
 - `WithExcludedPaths` makes no span for the exact paths.
 - `WithPublicEndpoint` is for a service that takes requests from the internet. A trace id from the caller is not
   trusted: the span is a new root and links to the span of the caller. With `OTEL_SDK_DISABLED=true` there is no span,
-  and the ids of the caller are dropped.
+  and the ids of the caller are dropped. The B3 debug flag of the caller is dropped too, so it does not go on to the
+  services that this one calls.
 - A panic of the handler sets the status ERROR, and the panic goes on.
 
 For another router, call `telhttp.SetRoute` after the routing. It names the SERVER span `METHOD route` and sets
