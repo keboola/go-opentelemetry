@@ -205,8 +205,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
 - A CLIENT span without a parent span is never made. This holds for the global provider and for `Init`'s provider, so
   libraries that use the global provider follow it too. Such a span would be a root span of a trace that has no server
   side.
-- The `url.full`, `http.url`, `url.original`, `url.query` and `http.target` of a CLIENT, SERVER, INTERNAL or CONSUMER
-  span keep the path, and lose user info and the value of every secret query key (`token`, `code`, `state`, `sig`,
+- The `url.full`, `http.url`, `url.original`, `url.query` and `http.target` of a CLIENT, SERVER, INTERNAL, PRODUCER or
+  CONSUMER span keep the path, and lose user info and the value of every secret query key (`token`, `code`, `state`, `sig`,
   `password`, `assertion`, `ticket`, `*key`, `*session` and similar). The names follow the PHP
   [opentelemetry-bundle](https://github.com/keboola/opentelemetry-bundle). A relative URL in a value, such as
   `rd=%2Fapp%3Ftoken%3Dx`, loses the values of its own secret keys. A value is followed down 3 steps; each nested query
@@ -216,8 +216,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   of a secret that holds one can stay when the inner URL is not encoded on its own level. `RedactURL(url)` and
   `RedactQuery(query)` apply the same rule to a URL string and to a query string, for example for an access log line.
 - The `url.fragment` of such a span is removed.
-- In the name, the status description, the events, the links and every other string value of a span, a URL is cut to
-  `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
+- In the name, the status description, the events, the links and every other string value of a span, also in lists and
+  maps, a URL is cut to `scheme://host:port`. A URL in quotes, as Go prints the URL of a failed request, ends at the closing quote. Known
   limit: a quoted URL that holds a bare quote character ends at that quote, and the text after it is not cut.
 - Known limits of the redaction:
   - A secret in the path stays, such as the one of a webhook URL. Do not send requests with such a URL through a traced

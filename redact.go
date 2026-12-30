@@ -38,9 +38,9 @@ func redactionEnabled(value string) bool {
 	}
 }
 
-// redactSpan returns a copy of the span without the URL parts that can hold secrets. On a CLIENT, SERVER, INTERNAL or
-// CONSUMER span the URL attributes keep the path and lose user info and the values of secret query keys, and
-// url.fragment is removed. A URL in any other string value, in the name, in the status and in the events of any span
+// redactSpan returns a copy of the span without the URL parts that can hold secrets. On a CLIENT, SERVER, INTERNAL,
+// PRODUCER or CONSUMER span the URL attributes keep the path and lose user info and the values of secret query keys,
+// and url.fragment is removed. A URL in any other string value, in the name, in the status and in the events of any span
 // keeps scheme, host and port.
 func redactSpan(span sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
 	var attributes []attribute.KeyValue

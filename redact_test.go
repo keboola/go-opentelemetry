@@ -17,7 +17,8 @@ const secretURL = "https://user:pw@api.example.com:8443/v1/items?token=secret#fr
 
 // The kinds whose URL attributes keep the path.
 var urlKinds = []trace.SpanKind{
-	trace.SpanKindClient, trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindConsumer,
+	trace.SpanKindClient, trace.SpanKindServer, trace.SpanKindInternal, trace.SpanKindProducer,
+	trace.SpanKindConsumer,
 }
 
 func attrValue(span sdktrace.ReadOnlySpan, key string) (attribute.Value, bool) {

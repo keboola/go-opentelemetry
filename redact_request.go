@@ -22,7 +22,7 @@ var (
 // hasRequestURL tells whether the URL attributes of a span of this kind are the URL of a request.
 func hasRequestURL(kind trace.SpanKind) bool {
 	return kind == trace.SpanKindClient || kind == trace.SpanKindServer || kind == trace.SpanKindInternal ||
-		kind == trace.SpanKindConsumer
+		kind == trace.SpanKindProducer || kind == trace.SpanKindConsumer
 }
 
 // redactURLAttributes keeps the path of the URL, and removes user info, the values of secret query keys and the
