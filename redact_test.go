@@ -236,6 +236,41 @@ func TestRedaction_URLInAnyStringAttributeOfAnySpan(t *testing.T) {
 }
 
 //nolint:paralleltest // Init sets the global tracer provider and propagator.
+func TestRedaction_URLInListsAndMapsOfAttributes(t *testing.T) {
+	t.Setenv("KBC_OTEL_REDACTION", "")
+
+	nested := func(url string) []attribute.KeyValue {
+		list := attribute.SliceValue(
+			attribute.StringValue(url),
+			attribute.IntValue(3),
+			attribute.SliceValue(attribute.StringValue(url)),
+		)
+		return []attribute.KeyValue{
+			{Key: "list", Value: list},
+			{Key: "map", Value: attribute.MapValue(
+				attribute.String("callback", url),
+				attribute.StringSlice("urls", []string{url, "plain"}),
+				attribute.KeyValue{Key: "list", Value: list},
+			)},
+		}
+	}
+	want := nested("https://api.example.com:8443")
+
+	span := ended(t, trace.SpanKindClient, func(span trace.Span) {
+		span.SetAttributes(nested(secretURL)...)
+		span.AddEvent("retry", trace.WithAttributes(nested(secretURL)...))
+	})
+
+	for _, expected := range want {
+		value, ok := attrValue(span, string(expected.Key))
+		require.True(t, ok, expected.Key)
+		assert.Equal(t, expected.Value, value, expected.Key)
+	}
+	require.Len(t, span.Events(), 1)
+	assert.ElementsMatch(t, want, span.Events()[0].Attributes)
+}
+
+//nolint:paralleltest // Init sets the global tracer provider and propagator.
 func TestRedaction_URLInTextsOfAnySpan(t *testing.T) {
 	t.Setenv("KBC_OTEL_REDACTION", "")
 

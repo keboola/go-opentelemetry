@@ -46,7 +46,7 @@ func redactURLAttributes(attributes []attribute.KeyValue) []attribute.KeyValue {
 	return redacted
 }
 
-// redactTextValue treats the string values of an attribute as texts.
+// redactTextValue treats the string values of an attribute as texts, also the ones in its lists and maps.
 func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 	switch kv.Value.Type() {
 	case attribute.STRING:
@@ -57,6 +57,14 @@ func redactTextValue(kv attribute.KeyValue) attribute.KeyValue {
 			values[i] = redactInText(value)
 		}
 		kv.Value = attribute.StringSliceValue(values)
+	case attribute.SLICE:
+		values := kv.Value.AsSlice()
+		for i, value := range values {
+			values[i] = redactTextValue(attribute.KeyValue{Value: value}).Value
+		}
+		kv.Value = attribute.SliceValue(values...)
+	case attribute.MAP:
+		kv.Value = attribute.MapValue(redactTextAttributes(kv.Value.AsMap())...)
 	default:
 	}
 
