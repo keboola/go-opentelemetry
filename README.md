@@ -227,7 +227,8 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   - A URL without a scheme, such as `//user:pw@host`, loses its user info only in a URL attribute and in a query
     value. In a text it stays. So does the user info of a percent-encoded URL in the path, in the query without a key or
     in the fragment, and of an inner URL when its password holds a raw `&`.
-  - A key is not split at `.`, a space or `+`, so `pass.word`, `auth.code` and `session.id` are not secret keys.
+  - A key is compared without `-`, `_`, `.`, `+` and spaces, so `pass.word`, `auth.code` and `session.id` are secret
+    keys, and `user.state` is not.
   - A `;` also starts a pair when its key is secret, as in `a=1;token=x`. The value of that key then takes everything
     up to the next `&` or `#`.
 - `KBC_OTEL_REDACTION=off` (also `false`, `0`, `no`) switches the redaction off. Any other value keeps it on.

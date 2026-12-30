@@ -68,5 +68,25 @@
     "name": "pairs after a semicolon without a secret stay",
     "before": "/p?a=1;page=2;sort=name;flag",
     "after": "/p?a=1;page=2;sort=name;flag"
+  },
+  {
+    "name": "secret names with a dot",
+    "before": "/p?pass.word=SECRET&session.id=SECRET&auth.code=SECRET&api.key=SECRET",
+    "after": "/p?pass.word=[redacted]&session.id=[redacted]&auth.code=[redacted]&api.key=[redacted]"
+  },
+  {
+    "name": "secret names with a plus and an encoded space",
+    "before": "/p?pass+word=SECRET&session%20id=SECRET&client%2Bsecret=SECRET",
+    "after": "/p?pass+word=[redacted]&session%20id=[redacted]&client%2Bsecret=[redacted]"
+  },
+  {
+    "name": "harmless names with a dot, a plus or a space stay",
+    "before": "/p?filter.code=a&user.state=b&page.size=2&sort+by=name&metadata%20name=c&sessions.count=3&kid.in=4",
+    "after": "/p?filter.code=a&user.state=b&page.size=2&sort+by=name&metadata%20name=c&sessions.count=3&kid.in=4"
+  },
+  {
+    "name": "names that the services use stay",
+    "before": "/p?requestId=1&pageSize=2&offset=3&limit=4&afterId=5&fileType=csv&warehouse=w&schemaName=s&roleName=r&databaseName=d&partition=p&async=true&retry=1&kid[in]=6&include=state&componentId=x&fieldSelector=metadata.name%3Da",
+    "after": "/p?requestId=1&pageSize=2&offset=3&limit=4&afterId=5&fileType=csv&warehouse=w&schemaName=s&roleName=r&databaseName=d&partition=p&async=true&retry=1&kid[in]=6&include=state&componentId=x&fieldSelector=metadata.name%3Da"
   }
 ]

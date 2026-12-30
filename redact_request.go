@@ -16,6 +16,7 @@ var (
 	queryPair     = regexp.MustCompile(`([?&#])([^=&#]*)=([^&#]*)`)
 	bracket       = regexp.MustCompile(`[\[\]?;]+`)
 	schemeStart   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+	keySeparators = strings.NewReplacer("-", "", "_", "", ".", "", " ", "", "+", "") //nolint:gochecknoglobals // immutable
 )
 
 // hasRequestURL tells whether the URL attributes of a span of this kind are the URL of a request.
@@ -166,10 +167,10 @@ func redactQuery(query string) string {
 	return strings.TrimPrefix(redactRequestURL("?"+query), "?")
 }
 
-// isSecretKey tells whether the value of a query key is secret. The key is compared in lower case, without `-` and `_`,
-// and a key such as filter[code] or access_token?type counts when one of its segments does.
+// isSecretKey tells whether the value of a query key is secret. The key is compared in lower case, without `-`, `_`,
+// `.`, `+` and spaces, and a key such as filter[code] or access_token?type counts when one of its segments does.
 func isSecretKey(key string) bool {
-	key = strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(rawURLDecode(key)), "-", ""), "_", "")
+	key = keySeparators.Replace(strings.ToLower(rawURLDecode(key)))
 	segments := []string{key}
 	if strings.ContainsAny(key, "[]?;") {
 		segments = bracket.Split(key, -1)
