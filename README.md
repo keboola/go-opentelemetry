@@ -36,9 +36,9 @@ defer func() { _ = tel.Shutdown(ctx) }()
 tracer := otel.Tracer("my-service")
 ```
 
-A setup that fails, for example on a wrong certificate setting, does not stop the service: `Init` writes one error line,
-switches tracing and metrics off, and returns no error. Watch for the line `opentelemetry: the setup failed, tracing and
-metrics are off`.
+A setup that fails, for example on a certificate for an endpoint without TLS, does not stop the service: `Init` writes
+one error line, switches tracing and metrics off, and returns no error. Watch for the line
+`opentelemetry: the setup failed, tracing and metrics are off`.
 
 `Shutdown` flushes the span queue and collects and sends the metrics one last time. It is bounded to 5 seconds when
 `ctx` has no deadline, or when its deadline has already passed, for example after a job timed out.

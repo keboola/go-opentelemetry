@@ -281,10 +281,12 @@ func TestInit_SetupErrorSwitchesTracingAndMetricsOff(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
 			t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", certificate)
 			stderr := captureStderr(t)
+			otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
 
 			tel, err := telemetry.Init(t.Context())
 
 			require.NoError(t, err)
+			assert.NotEmpty(t, otel.GetTextMapPropagator().Fields())
 			_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
 			assert.False(t, span.IsRecording())
 			span.End()

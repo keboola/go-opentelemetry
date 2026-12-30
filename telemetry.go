@@ -66,7 +66,7 @@ func WithMetricReader(reader sdkmetric.Reader) Option {
 // and sets the global tracer provider, meter provider and propagator. The meter provider also collects the Go
 // runtime metrics. With OTEL_SDK_DISABLED=true no span or metric is made, but the propagator is still set.
 //
-// A setup that fails, for example on a wrong certificate setting, is logged and does the same as
+// A setup that fails, for example on a certificate for an endpoint without TLS, is logged and does the same as
 // OTEL_SDK_DISABLED=true. The error is always nil: telemetry must not stop a service.
 func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 	var cfg config
