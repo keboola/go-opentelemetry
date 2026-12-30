@@ -3,11 +3,13 @@ package telemetry_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -256,6 +259,45 @@ func TestInit_UnknownPropagatorIsSkippedWithOneWarning(t *testing.T) {
 	require.Len(t, lines, 1)
 	assert.Equal(t, "WARN", lines[0]["level"])
 	assert.Equal(t, []any{"baggage", "datadog"}, lines[0]["values"])
+}
+
+// A setup that the SDK refuses, here a certificate for an endpoint without TLS, must not stop the service.
+//
+//nolint:paralleltest // captureStderr replaces os.Stderr of the process, and Init sets global state.
+func TestInit_SetupErrorSwitchesTracingAndMetricsOff(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	certificate := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(
+		certificate,
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}),
+		0o600,
+	))
+
+	// With `none` no metrics exporter is made, so the error comes from the trace exporter.
+	for _, metricsExporter := range []string{"otlp", "none"} {
+		t.Run("metrics exporter "+metricsExporter, func(t *testing.T) {
+			t.Setenv("OTEL_METRICS_EXPORTER", metricsExporter)
+			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
+			t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", certificate)
+			stderr := captureStderr(t)
+
+			tel, err := telemetry.Init(t.Context())
+
+			require.NoError(t, err)
+			_, span := tel.TracerProvider().Tracer("test").Start(t.Context(), "operation")
+			assert.False(t, span.IsRecording())
+			span.End()
+			assert.IsType(t, metricnoop.MeterProvider{}, tel.MeterProvider())
+			assert.Equal(t, tel.TracerProvider(), otel.GetTracerProvider())
+			require.NoError(t, tel.Shutdown(t.Context()))
+			lines := jsonLines(t, stderr())
+			require.Len(t, lines, 1)
+			assert.Equal(t, "ERROR", lines[0]["level"])
+			assert.Equal(t, "opentelemetry: the setup failed, tracing and metrics are off", lines[0]["message"])
+			assert.Contains(t, lines[0]["error"], "insecure HTTP endpoint cannot use TLS")
+		})
+	}
 }
 
 // When no entry is known, the platform default keeps the traces connected. The same default is used when the variable

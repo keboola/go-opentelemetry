@@ -4,6 +4,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -64,6 +65,9 @@ func WithMetricReader(reader sdkmetric.Reader) Option {
 // Init builds the tracer provider and the meter provider from the OTEL_* environment, with the package defaults,
 // and sets the global tracer provider, meter provider and propagator. The meter provider also collects the Go
 // runtime metrics. With OTEL_SDK_DISABLED=true no span or metric is made, but the propagator is still set.
+//
+// A setup that fails, for example on a wrong certificate setting, is logged and does the same as
+// OTEL_SDK_DISABLED=true. The error is always nil: telemetry must not stop a service.
 func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 	var cfg config
 	for _, opt := range opts {
@@ -81,6 +85,17 @@ func Init(ctx context.Context, opts ...Option) (*Telemetry, error) {
 		return disabled(), nil
 	}
 
+	tel, err := newTelemetry(ctx, logger, cfg)
+	if err != nil {
+		logger.Error("opentelemetry: the setup failed, tracing and metrics are off", slog.Any("error", err))
+		return disabled(), nil
+	}
+
+	return tel, nil
+}
+
+// newTelemetry builds the providers of the SDK and sets them as the global ones.
+func newTelemetry(ctx context.Context, logger *slog.Logger, cfg config) (*Telemetry, error) {
 	res, err := resource.Merge(resource.Default(), resource.Environment())
 	if err != nil {
 		return nil, err
