@@ -224,9 +224,10 @@ client := &http.Client{Transport: telhttp.Transport(nil)}
   - A path that the user of your service chooses is exported as it is.
   - A secret under a query key that is not in the list stays, such as the `upload_id` of a resumable upload to Google
     Storage.
-  - A URL without a scheme, such as `//user:pw@host`, loses its user info only in a URL attribute and in a query
-    value. In a text it stays. So does the user info of a percent-encoded URL in the path, in the query without a key or
-    in the fragment, and of an inner URL when its password holds a raw `&`.
+  - A URL without a scheme, such as `//user:pw@host`, loses its user info in a URL attribute, and a query value that
+    is such a URL with user info is hidden as a whole. In a text it stays. So does the user info of a percent-encoded
+    URL in the path, in the query without a key or in the fragment, and of an inner URL when its password holds a raw
+    `&`.
   - A key is compared without `-`, `_`, `.`, `+` and spaces, so `pass.word`, `auth.code` and `session.id` are secret
     keys, and `user.state` is not.
   - A `;` also starts a pair when its key is secret, as in `a=1;token=x`. The value of that key then takes everything

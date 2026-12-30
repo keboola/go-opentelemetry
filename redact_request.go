@@ -97,13 +97,21 @@ func redactPairs(text string, depth int) string {
 	return queryPair.ReplaceAllStringFunc(text, func(match string) string {
 		groups := queryPair.FindStringSubmatch(match)
 		key, value := groups[2], groups[3]
-		if isSecretKey(key) {
+		if isSecretKey(key) || hasSchemelessUserInfo(value) {
 			value = redactedValue
 		} else {
 			value = redactAfterSemicolon(redactValue(value, depth))
 		}
 
 		return groups[1] + key + "=" + value
+	})
+}
+
+// hasSchemelessUserInfo tells whether a query value is a URL such as //user:pw@host. Its user info can be encoded in
+// several ways, so such a value is hidden as a whole.
+func hasSchemelessUserInfo(value string) bool {
+	return slices.ContainsFunc([]string{value, rawURLDecode(value)}, func(url string) bool {
+		return strings.HasPrefix(url, "//") && userInfo.MatchString(url)
 	})
 }
 
@@ -131,11 +139,6 @@ func redactValue(value string, depth int) string {
 	}
 
 	decoded := rawURLDecode(value)
-	if strings.HasPrefix(decoded, "//") {
-		if withoutUser := userInfo.ReplaceAllString(decoded, "$1"); withoutUser != decoded {
-			value, decoded = withoutUser, withoutUser
-		}
-	}
 	hasScheme := strings.Contains(decoded, "://")
 	if depth > 0 && strings.ContainsAny(decoded, "?#&") && !schemeStart.MatchString(decoded) {
 		prefix := "?"

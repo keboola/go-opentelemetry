@@ -10,19 +10,24 @@
     "after": "//host.test/login?token=[redacted]"
   },
   {
-    "name": "user info of a URL without a scheme in a value",
+    "name": "a value that is a URL without a scheme with user info",
     "before": "/cb?next=//user:pw@host.test/a&page=2",
-    "after": "/cb?next=//host.test/a&page=2"
+    "after": "/cb?next=[redacted]&page=2"
   },
   {
-    "name": "user info of a URL without a scheme in an encoded value",
+    "name": "the same value encoded",
     "before": "/cb?next=%2F%2Fuser%3Apw%40host.test%2Fa&page=2",
-    "after": "/cb?next=//host.test/a&page=2"
+    "after": "/cb?next=[redacted]&page=2"
   },
   {
-    "name": "user info and a secret key in an encoded value without a scheme",
+    "name": "the same value in an absolute URL, with a secret query",
     "before": "https://h.test/p?rd=%2F%2Fuser%3Apw%40in.test%2Fa%3Ftoken%3DSECRET",
-    "after": "https://h.test/p?rd=//in.test/a?token=[redacted]"
+    "after": "https://h.test/p?rd=[redacted]"
+  },
+  {
+    "name": "such a value inside an encoded relative URL",
+    "before": "/cb?rd=%2Fapp%3Fnext%3D%2F%2Fuser%3Apw%40host.test",
+    "after": "/cb?rd=/app?next=[redacted]"
   },
   {
     "name": "an at sign in the path of a URL without a scheme stays",
@@ -35,9 +40,84 @@
     "after": "/files//a@b.test"
   },
   {
+    "name": "an e-mail address in a value stays",
+    "before": "/p?user=a@b.test",
+    "after": "/p?user=a@b.test"
+  },
+  {
+    "name": "an at sign in a path in a value stays",
+    "before": "/p?x=/path/@name",
+    "after": "/p?x=/path/@name"
+  },
+  {
+    "name": "an at sign in the path of a value without a scheme stays",
+    "before": "/p?x=//host.test/path@x",
+    "after": "/p?x=//host.test/path@x"
+  },
+  {
     "name": "an encoded value without user info stays as it is",
     "before": "/cb?next=%2F%2Fhost.test%2Fa%40b",
     "after": "/cb?next=%2F%2Fhost.test%2Fa%40b"
+  },
+  {
+    "name": "an encoded slash in the password",
+    "before": "/cb?next=//user:pa%2Fss@host.test/a",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an encoded question mark in the password",
+    "before": "/cb?next=//user:pa%3Fss@host.test/a",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an encoded slash in the password with a secret query",
+    "before": "/cb?next=//user:pa%2Fss@host.test/a?token=SECRET",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an at sign in a secret after a host in an encoded value",
+    "before": "/cb?next=%2F%2Fhost.test%26token%3Dpa%40ss",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an at sign in a secret after an encoded question mark after a host",
+    "before": "/cb?next=//host.test%3Ftoken%3Dpa@ss",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an at sign in a secret after an encoded ampersand after a host",
+    "before": "/cb?next=//host.test%26token%3Dpa@ss",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an equals sign and a slash in the password with a secret query",
+    "before": "/cb?next=//user:pa=%2Fss@host.test/a?token=SECRET",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "a user name that looks like a secret key and an equals sign in the password",
+    "before": "/cb?next=//x-token-auth:ABC=DEF@host.test/a",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "the same user info in an encoded value",
+    "before": "/cb?next=%2F%2Fx-token-auth%3AABC%3DDEF%40host.test%2Fa",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an encoded secret pair inside the user info",
+    "before": "/cb?next=//user:pw%26token%3Dx@host.test",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an at sign in a secret after a semicolon after a host",
+    "before": "/cb?next=//host.test;token=pa@ss",
+    "after": "/cb?next=[redacted]"
+  },
+  {
+    "name": "an equals sign in the password in an encoded value",
+    "before": "/cb?next=%2F%2Fuser%3Apa%3Dss%40host.test%2Fa",
+    "after": "/cb?next=[redacted]"
   },
   {
     "name": "a secret key after a semicolon",
